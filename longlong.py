@@ -580,3 +580,130 @@ def run_longlong_decision(scan_results, market_breadth, price_map, ohlcv_map=Non
         elif a["type"] == "WAIT_BUY":
             parts.append(f"{a['name']} {a['price']:,.0f}원 {a['qty']:,}주({_fmt_krw_short(a['amount'])}) ⏳신규대기")
     return {"actions": actions, "message": f"롱롱이 판단 완료({len(actions)}건): " + " / ".join(parts)}
+
+
+def generate_rival_comment(side, stock_name, price=0, qty=0, analysis=None, user_reason="", realized_pct=0.0, limit_price=0.0):
+    """
+    v16.2 실제 대전 느낌! 사용자의 매매(매수/매도/대기/관망)를 보고
+    롱롱이가 차트·지표·수급 기반으로 "너 이래서 샀지?" 2줄짜리 라이벌 코멘트를 생성합니다.
+    """
+    side_u = str(side or "").upper().strip()
+    memo = str(user_reason or "").strip()
+    an = analysis or {}
+
+    if side_u == "HOLD":
+        return (
+            "오늘은 현금 쥐고 한 템포 쉬어가는 날이구나? 무리 안 하는 게 고수긴 하지.\n"
+            "그 사이 내가 좋은 자리 먼저 선점해서 치고 나갈지도 몰라!"
+        )
+
+    if side_u == "WAIT_BUY":
+        lp = round(float(limit_price or price or 0))
+        lp_txt = f"{lp:,}원" if lp > 0 else "아래 지지선"
+        return (
+            f"추격 안 하고 {lp_txt} 눌림목에 그물 쳐뒀구나? 나랑 스타일 꽤 비슷한데?\n"
+            "과연 거기까지 내려와서 체결될지, 아쉽게 그냥 날아갈지 지켜보자!"
+        )
+
+    if side_u == "SELL":
+        rp = float(realized_pct or 0.0)
+        if rp >= 5.0:
+            return (
+                f"와, {stock_name} +{rp:.1f}% 깔끔하게 수익 챙기고 나왔네? 한 수 배웠다!\n"
+                "근데 여기서 더 날아가면 살짝 배 아플 텐데, 다음 타점도 기대할게!"
+            )
+        if rp > 0.0:
+            return (
+                f"{stock_name} +{rp:.1f}% 짧고 안전하게 익절했구나? 현금 회전 빠르게 돌릴 생각이지?\n"
+                "그 돈으로 다음엔 어떤 종목 노릴지 벌써 궁금해지는데!"
+            )
+        if rp < -0.1:
+            return (
+                f"{stock_name} 손절({rp:.1f}%) 미련 없이 끊어낸 건 인정! 역시 감정 안 실리네.\n"
+                "바로 다음 종목에서 복수전 준비 중이지? 나도 방심 안 할 거야!"
+            )
+        return (
+            f"{stock_name} 본전 근처에서 깔끔하게 정리하고 현금 확보했구나?\n"
+            "더 좋은 자리 갈아타려는 큰 그림이지? 나도 똑같이 노려볼게!"
+        )
+
+    # BUY: Analyze actual indicators + user memo to guess "너 이래서 샀지?"
+    w = an.get("weekly_ctx") or {}
+    dh = an.get("daily_health") or {}
+    m240 = an.get("m240_ctx") or {}
+    fl = an.get("investor_flow") or {}
+    vh = an.get("val_heat") or {}
+    gate = an.get("mtf_gate") or {}
+    sigs = an.get("signals") or []
+    sig_keys = {s.get("key") for s in sigs}
+    score = int(an.get("score") or 0)
+    tp = round(float(an.get("target_price") or 0))
+    disp20 = float(an.get("disp20") or 0.0)
+    rsi14 = float(an.get("rsi14") or 50.0)
+
+    has_sq = bool(
+        w.get("w_sq_on") or w.get("w_sq_fired")
+        or (sig_keys & {"TTM_SQUEEZE", "WEEKLY_SQUEEZE", "VCP"})
+    )
+    has_news_memo = any(k in memo for k in ("뉴스", "호재", "실적", "재료", "이슈", "공시", "수주", "신약", "임상", "기대"))
+
+    # Case 1: Weekly damaged but squeezing/breaking out (일동제약 케이스!)
+    if gate.get("mode") == "longlong_skip" or (w.get("w_damage_severity") in ("critical", "high") and (has_sq or an.get("imminent_count", 0) >= 1)):
+        cue = "스퀴즈 돌파 그림" if has_sq else "단기 반등 돌파 자리"
+        return (
+            f"오~ 주봉은 아직 덜 풀렸는데 {cue} 보고 과감하게 단기 반등 노렸구나?\n"
+            "나는 보수적 룰이라 패스했는데, 진짜 뚫고 올라가는지 눈 크게 뜨고 지켜볼게!"
+        )
+
+    # Case 2: Overheated / Bubble / High dispersion chase
+    if vh.get("is_crash_risk") or disp20 >= 10.0 or rsi14 >= 72.0:
+        return (
+            f"어허~ {stock_name} 단기 이격 꽤 벌어졌는데 재료나 강한 모멘텀 보고 과감하게 들어갔구나?\n"
+            "추격 자리라 눌림 한 번 올 수도 있는데, 끝까지 버텨서 먹으면 인정해 줄게!"
+        )
+
+    # Case 3: Foreign + Inst buying
+    if fl.get("is_double_buying") or fl.get("is_foreign_buying"):
+        f_txt = "외국인·기관 양매수" if fl.get("is_double_buying") else "외국인 수급 유입"
+        tp_s = f"목표가 {tp:,}원까지 " if tp > 0 else ""
+        return (
+            f"오, {stock_name} {f_txt} 붙는 거 보고 딱 올라탔구나? 수급 읽는 눈이 매섭네!\n"
+            f"{tp_s}누가 더 수익 잘 내나 이번 달 제대로 한판 붙어보자!"
+        )
+
+    # Case 4: Strong squeeze / breakout / double cross
+    if has_sq or (sig_keys & {"MA120_200_DOUBLE_UP", "CUP_AND_HANDLE", "CLOUD_BREAKOUT"}) or m240.get("double_up"):
+        cue = db._extract_sig_cue([s.get("short") or "" for s in sigs], "") or "돌파 자리"
+        tp_s = f"목표가 {tp:,}원까지 " if tp > 0 else ""
+        return (
+            f"어라, {stock_name} {cue} 딱 보고 먼저 들어갔네? 나도 눈여겨보던 타점인데 선수를 쳤구나!\n"
+            f"{tp_s}진짜 시세 터지는지 내 종목이랑 수익률 대결 제대로 해보자!"
+        )
+
+    # Case 5: Contrarian / Bottom fishing
+    if gate.get("is_bottom_long") or dh.get("cloud_state") == "below":
+        return (
+            f"남들 주저하는 {stock_name} 바닥권에서 역발상으로 먼저 주웠구나? 배포가 큰데!\n"
+            "진짜 바닥 맞으면 크게 먹겠지만, 지지선 깨지면 빠르게 대응해야 할걸?"
+        )
+
+    # Case 6: News / Catalyst memo by user
+    if has_news_memo:
+        return (
+            f"차트만 보는 나랑 다르게 {stock_name} 뉴스·재료까지 챙겨서 한 발 앞서 들어갔구나?\n"
+            "과연 재료의 힘인지 차트의 힘인지 이번 달 수익률로 확실히 가려보자!"
+        )
+
+    # Case 7: High-score general leader or clean entry
+    if score >= 70:
+        tp_s = f"{tp:,}원" if tp > 0 else "상단 목표가"
+        return (
+            f"{stock_name}({score}점) 차트 흐름 좋아지는 거 보고 타이밍 딱 맞춰서 잡았구나?\n"
+            f"나도 만만치 않게 골라뒀으니 {tp_s}까지 누가 더 잘 가나 겨뤄보자!"
+        )
+
+    # Default (also works nicely for legacy DB trades before scan runs!)
+    return (
+        f"오~ {stock_name} 지금 자리에서 반등 나올 거라 보고 과감하게 먼저 들어갔구나?\n"
+        "이번 라운드 네 감이 맞을지 내 차트 룰이 맞을지 흥미진진해지네!"
+    )

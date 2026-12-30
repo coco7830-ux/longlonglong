@@ -89,6 +89,7 @@ DEFAULT_KR_UNIVERSE = [
     {"code": "068270", "name": "셀트리온", "market": "KOSPI", "sector": "바이오", "revenue_eok": 35573},
     {"code": "000100", "name": "유한양행", "market": "KOSPI", "sector": "제약/바이오", "revenue_eok": 20678},
     {"code": "128940", "name": "한미약품", "market": "KOSPI", "sector": "제약/바이오", "revenue_eok": 14955},
+    {"code": "249420", "name": "일동제약", "market": "KOSPI", "sector": "제약/바이오", "revenue_eok": 6149},
     {"code": "006280", "name": "녹십자", "market": "KOSPI", "sector": "제약/바이오", "revenue_eok": 16799},
     {"code": "185750", "name": "종근당", "market": "KOSPI", "sector": "제약", "revenue_eok": 15864},
     {"code": "069620", "name": "대웅제약", "market": "KOSPI", "sector": "제약", "revenue_eok": 14227},
@@ -781,10 +782,84 @@ def fetch_latest_prices(codes):
 
 
 
+def _lookup_stock_basic_mobile(code):
+    """Fast Naver Mobile JSON lookup for a 6-digit domestic stock code."""
+    code_s = re.sub(r"\D", "", str(code or ""))
+    if len(code_s) != 6:
+        return None
+    try:
+        resp = HTTP_SESSION.get(f"https://m.stock.naver.com/api/stock/{code_s}/basic", timeout=4.0)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        name = str(data.get("stockName") or "").strip()
+        if not name:
+            return None
+        ex_info = data.get("stockExchangeType") or {}
+        ex_name = str(ex_info.get("name") or data.get("stockExchangeName") or "").upper()
+        if "KOSDAQ" in ex_name or "코스닥" in ex_name:
+            market = "KOSDAQ"
+        elif "KONEX" in ex_name or "코넥스" in ex_name:
+            return None
+        else:
+            market = "KOSPI"
+        end_type = str(data.get("stockEndType") or "").lower()
+        if end_type in ("etf", "etn"):
+            return {"code": code_s, "name": name, "market": "ETF", "sector": "ETF", "is_etf": True}
+        sector = str(data.get("industryName") or "").strip() or "개별기업"
+        return {"code": code_s, "name": name, "market": market, "sector": sector, "is_etf": False}
+    except Exception:
+        return None
+
+
+def _lookup_annual_revenue_mobile(code):
+    """Fetches confirmed annual revenue (억원) from Naver Mobile Finance JSON API."""
+    code_s = re.sub(r"\D", "", str(code or ""))
+    if len(code_s) != 6:
+        return None
+    try:
+        resp = HTTP_SESSION.get(f"https://m.stock.naver.com/api/stock/{code_s}/finance/annual", timeout=4.5)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        fin = data.get("financeInfo") or {}
+        # Column titles to detect (E) estimates
+        col_titles = fin.get("trTitleList") or []
+        est_keys = set()
+        for ct in col_titles:
+            if isinstance(ct, dict):
+                k = str(ct.get("key") or "")
+                is_e = str(ct.get("isConsensus") or "").upper() == "Y" or "(E)" in str(ct.get("title") or "").upper()
+                if is_e and k:
+                    est_keys.add(k)
+
+        for row in (fin.get("rowList") or []):
+            title = str(row.get("title") or "")
+            if "매출액" in title or "영업수익" in title:
+                cols = row.get("columns") or {}
+                confirmed, all_v = [], []
+                for k in sorted(cols.keys()):
+                    cell = cols.get(k) or {}
+                    v = _parse_float(cell.get("value", 0))
+                    if v > 0:
+                        all_v.append(v)
+                        if k not in est_keys:
+                            confirmed.append(v)
+                if confirmed:
+                    return confirmed[-1]
+                if all_v:
+                    return all_v[-1]
+                break
+    except Exception:
+        pass
+    return None
+
+
 def search_kr_stocks_by_name(query, limit=12):
     """
-    v15.2: Searches Korean KOSPI/KOSDAQ individual stocks by name or 6-digit code
-    using Naver Stock Autocomplete API, filtering out ETFs/ETNs/SPACs/REITs/preferred stocks.
+    v16.1: Searches Korean KOSPI/KOSDAQ individual stocks by name OR 6-digit code.
+    Uses Naver Stock Autocomplete + legacy autocomplete + direct 6-digit Mobile Basic API fallback
+    so stocks like 249420 (일동제약) are ALWAYS found reliably on both PC and Vercel!
     """
     q = str(query or "").strip()
     if not q:
@@ -798,13 +873,12 @@ def search_kr_stocks_by_name(query, limit=12):
         name_s = str(name or "").strip()
         if len(code_s) != 6 or not name_s or code_s in seen:
             return
-        mkt_u = str(market or "KOSPI").upper()
-        if "코스닥" in str(market) or "KOSDAQ" in mkt_u:
-            mkt_clean = "KOSDAQ"
-        elif "코스피" in str(market) or "KOSPI" in mkt_u:
-            mkt_clean = "KOSPI"
-        elif "KONEX" in mkt_u or "코넥스" in str(market):
+        mkt_raw = str(market or "KOSPI")
+        mkt_u = mkt_raw.upper()
+        if "KONEX" in mkt_u or "코넥스" in mkt_raw or "ETF" in mkt_u or "ETN" in mkt_u:
             return
+        if "코스닥" in mkt_raw or "KOSDAQ" in mkt_u:
+            mkt_clean = "KOSDAQ"
         else:
             mkt_clean = "KOSPI"
         banned, _ = is_banned_product(name_s, code_s)
@@ -813,6 +887,14 @@ def search_kr_stocks_by_name(query, limit=12):
         seen.add(code_s)
         found.append({"code": code_s, "name": name_s, "market": mkt_clean})
 
+    # 1) Direct 6-digit code check via Naver Mobile Basic API (100% reliable for codes like 249420!)
+    digits_only = re.sub(r"\D", "", q)
+    if len(digits_only) == 6:
+        basic = _lookup_stock_basic_mobile(digits_only)
+        if basic and not basic.get("is_etf"):
+            _add_item(basic["code"], basic["name"], basic["market"])
+
+    # 2) Naver Pay Stock Autocomplete JSON API
     try:
         resp = HTTP_SESSION.get(
             "https://ac.stock.naver.com/ac",
@@ -826,15 +908,17 @@ def search_kr_stocks_by_name(query, limit=12):
                 if nation and nation != "KOR":
                     continue
                 tp = str(item.get("typeCode") or "").upper()
-                if tp and tp not in ("KOSPI", "KOSDAQ", ""):
+                tn = str(item.get("typeName") or "")
+                if tp and not any(k in tp for k in ("KOSPI", "KOSDAQ")) and not any(k in tn for k in ("코스피", "코스닥")):
                     continue
-                _add_item(item.get("code"), item.get("name"), tp or item.get("typeName") or "KOSPI")
+                _add_item(item.get("code") or item.get("reutersCode"), item.get("name"), tp or tn or "KOSPI")
                 if len(found) >= limit:
                     break
     except Exception:
         pass
 
-    if not found:
+    # 3) Naver Finance legacy autocomplete API fallback
+    if len(found) < 3:
         try:
             resp = HTTP_SESSION.get(
                 "https://ac.finance.naver.com/ac",
@@ -868,64 +952,85 @@ def validate_and_lookup_kr_stock(code):
     if len(code) != 6:
         raise ValueError("종목코드는 6자리 숫자여야 합니다. (예: 005930)")
 
-    url = f"https://finance.naver.com/item/main.naver?code={code}"
-    resp = HTTP_SESSION.get(url, headers=HEADERS, timeout=10)
-    resp.raise_for_status()
-    resp.encoding = "euc-kr"
-    soup = BeautifulSoup(resp.text, "html.parser")
+    name = None
+    market = "KOSPI"
+    sector = "개별기업"
+    revenue_eok = None
 
-    title_el = soup.select_one(".wrap_company h2 a")
-    if not title_el:
+    # 1) Primary fast JSON lookup via Naver Mobile API (works reliably on both PC & overseas Vercel servers!)
+    mob_basic = _lookup_stock_basic_mobile(code)
+    if mob_basic:
+        if mob_basic.get("is_etf"):
+            raise ValueError(f"[{mob_basic['name']}] ETF/ETN 상품은 대결 규칙상 투자할 수 없습니다.")
+        name = mob_basic["name"]
+        market = mob_basic["market"]
+        sector = mob_basic["sector"]
+        revenue_eok = _lookup_annual_revenue_mobile(code)
+
+    # 2) Desktop Naver Finance HTML lookup (fills missing name, sector, or revenue)
+    if not name or revenue_eok is None or sector == "개별기업":
+        try:
+            url = f"https://finance.naver.com/item/main.naver?code={code}"
+            resp = HTTP_SESSION.get(url, headers=HEADERS, timeout=8)
+            if resp.status_code == 200:
+                resp.encoding = "euc-kr"
+                soup = BeautifulSoup(resp.text, "html.parser")
+                if not name:
+                    title_el = soup.select_one(".wrap_company h2 a") or soup.select_one(".wrap_company h2")
+                    if title_el:
+                        name = title_el.get_text(strip=True)
+                img_el = soup.select_one(".wrap_company .description img")
+                if img_el:
+                    alt = (img_el.get("alt") or "").upper()
+                    if "KOSDAQ" in alt or "코스닥" in alt:
+                        market = "KOSDAQ"
+                    elif "ETF" in alt or "ETN" in alt:
+                        raise ValueError(f"[{name or code}] ETF/ETN 상품은 대결 규칙상 투자할 수 없습니다.")
+                sector_el = soup.select_one(".section.trade_compare h4 em a")
+                if sector_el:
+                    sec_t = sector_el.get_text(strip=True)
+                    if sec_t:
+                        sector = sec_t
+
+                if revenue_eok is None:
+                    table = soup.select_one("div.section.cop_analysis table.tb_type1")
+                    if table:
+                        annual_headers = []
+                        thead_rows = table.select("thead tr")
+                        if len(thead_rows) >= 2:
+                            annual_headers = [th.get_text(strip=True) for th in thead_rows[1].select("th")[:4]]
+                        for tr in table.select("tbody tr"):
+                            th = tr.select_one("th")
+                            if th and ("매출액" in th.get_text() or "영업수익" in th.get_text()):
+                                tds = tr.select("td")[:4]
+                                confirmed_vals, all_vals = [], []
+                                for idx_c, td in enumerate(tds):
+                                    txt = td.get_text(strip=True).replace(",", "")
+                                    try:
+                                        val = float(txt)
+                                        if val > 0:
+                                            all_vals.append(val)
+                                            hdr = annual_headers[idx_c] if idx_c < len(annual_headers) else ""
+                                            if "(E)" not in hdr.upper():
+                                                confirmed_vals.append(val)
+                                    except Exception:
+                                        pass
+                                if confirmed_vals:
+                                    revenue_eok = confirmed_vals[-1]
+                                elif all_vals:
+                                    revenue_eok = all_vals[-1]
+                                break
+        except ValueError:
+            raise
+        except Exception:
+            pass
+
+    if not name:
         raise ValueError(f"종목코드 {code}를 네이버 금융에서 찾을 수 없습니다.")
-    name = title_el.get_text(strip=True)
 
     banned, reason = is_banned_product(name, code)
     if banned:
         raise ValueError(f"[{name}] {reason}")
-
-    img_el = soup.select_one(".wrap_company .description img")
-    market = "KOSPI"
-    if img_el:
-        alt = (img_el.get("alt") or "").upper()
-        if "KOSDAQ" in alt or "코스닥" in alt:
-            market = "KOSDAQ"
-        elif "ETF" in alt or "ETN" in alt:
-            raise ValueError(f"[{name}] ETF/ETN 상품은 대결 규칙상 투자할 수 없습니다.")
-
-    sector = "개별기업"
-    sector_el = soup.select_one(".section.trade_compare h4 em a")
-    if sector_el:
-        sector = sector_el.get_text(strip=True)
-
-    revenue_eok = None
-    table = soup.select_one("div.section.cop_analysis table.tb_type1")
-    if table:
-        # Identify annual header labels (first 4 date columns) to exclude consensus estimates '(E)'
-        annual_headers = []
-        thead_rows = table.select("thead tr")
-        if len(thead_rows) >= 2:
-            annual_headers = [th.get_text(strip=True) for th in thead_rows[1].select("th")[:4]]
-        for tr in table.select("tbody tr"):
-            th = tr.select_one("th")
-            if th and ("매출액" in th.get_text() or "영업수익" in th.get_text()):
-                tds = tr.select("td")[:4]
-                confirmed_vals, all_vals = [], []
-                for idx_c, td in enumerate(tds):
-                    txt = td.get_text(strip=True).replace(",", "")
-                    try:
-                        val = float(txt)
-                        if val > 0:
-                            all_vals.append(val)
-                            hdr = annual_headers[idx_c] if idx_c < len(annual_headers) else ""
-                            if "(E)" not in hdr.upper():
-                                confirmed_vals.append(val)
-                    except Exception:
-                        pass
-                if confirmed_vals:
-                    revenue_eok = confirmed_vals[-1]
-                elif all_vals:
-                    revenue_eok = all_vals[-1]
-                break
 
     if revenue_eok is None:
         raise ValueError(
@@ -950,9 +1055,6 @@ def validate_and_lookup_kr_stock(code):
         "revenue_eok": round(revenue_eok, 1),
         "current_price": float(df["close"].iloc[-1]),
     }
-
-
-
 
 def _resample_krx_240m(df_60m):
     """

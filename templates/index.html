@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="롱롱이vs나" />
 <meta name="theme-color" content="#ffffff" />
-<title>롱롱이 vs 나 v16.0</title>
+<title>롱롱이 vs 나 v16.2</title>
 <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
 <link rel="apple-touch-icon" href="/static/logo.png" />
@@ -384,7 +384,37 @@
   }
   .pc-only { display: block; }
   table.pc-only { display: table; }
-  .mob-only { display: none; }
+  .mob-only, .mob-only.m-card-list { display: none !important; }
+
+  /* v16.1 Collapsible Market Signal & Accordion Journal Cards */
+  .mb-toggle-hd {
+    cursor: pointer; user-select: none;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .mb-toggle-hd:hover .mb-chev { color: var(--primary); }
+  .mb-chev { font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+  .mb-summary-line {
+    font-size: 12.5px; color: #334155; margin-top: 6px; line-height: 1.5;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; padding: 8px 10px;
+    cursor: pointer;
+  }
+  .mb-detail-body { display: none; margin-top: 10px; }
+  .mb-detail-body.open { display: block; }
+
+  .journal-card { transition: border-color .14s, box-shadow .14s; }
+  .journal-card.j-acc { cursor: pointer; padding: 11px 13px; gap: 7px; }
+  .journal-card.j-acc:hover { border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15,23,42,0.05); }
+  .j-chev { font-size: 11px; font-weight: 700; color: var(--muted); transition: transform .15s; white-space: nowrap; }
+  .journal-card.expanded .j-chev { color: var(--primary); }
+  .j-detail {
+    display: none; flex-direction: column; gap: 8px;
+    padding-top: 8px; margin-top: 2px; border-top: 1px dashed #e2e8f0;
+  }
+  .journal-card.expanded .j-detail { display: flex; }
+  .j-detail-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+
+  .top8-acc-body { display: none; margin-top: 8px; }
+  .top8-acc-body.open { display: block; }
 
   .mobile-nav {
     display: none;
@@ -411,9 +441,10 @@
   /* Mobile Compact Cards (Holdings, Top 8, Scanner) */
   .m-card-list { display: flex; flex-direction: column; gap: 8px; }
   .m-stock-card {
-    background: #fafbfc; border: 1px solid var(--border); border-radius: 8px;
-    padding: 9px 10px; display: flex; flex-direction: column; gap: 5px;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;
+    padding: 10px 11px; display: flex; flex-direction: column; gap: 6px;
     cursor: pointer; transition: background .12s;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   }
   .m-stock-card:active { background: #eff6ff; }
   .m-stock-card.selected { background: #eff6ff; border-color: #93c5fd; }
@@ -431,8 +462,9 @@
 
   @media (max-width: 768px) {
     body { padding-bottom: calc(74px + env(safe-area-inset-bottom)); font-size: 13px; }
-    .pc-only { display: none !important; }
-    .mob-only { display: flex !important; }
+    .pc-only, table.pc-only { display: none !important; }
+    .mob-only { display: block !important; }
+    .mob-only.m-card-list { display: flex !important; }
 
     /* Force single-column minmax(0,1fr) so NOTHING ever overflows 100vw! */
     .grid-2, .scanner-layout, .j-body, .order-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
@@ -523,6 +555,17 @@
     background: #fffbeb; border-color: #fde68a; color: #78350f;
     margin-top: 4px; margin-bottom: 4px;
   }
+  .ll-rival-bubble {
+    background: linear-gradient(135deg, #f5f3ff, #eef2ff);
+    border: 1px solid #ddd6fe; border-left: 3px solid #7c3aed;
+    border-radius: 7px; padding: 7px 10px;
+    font-size: 12px; color: #3b0764; line-height: 1.5;
+    display: flex; align-items: flex-start; gap: 7px;
+  }
+  .ll-rival-tag {
+    font-size: 10.5px; font-weight: 800; color: #6d28d9;
+    margin-bottom: 2px; display: block;
+  }
   .stock-suggest-list {
     margin-top: 6px; border: 1px solid var(--border); border-radius: 7px;
     background: #fff; max-height: 230px; overflow-y: auto; display: none;
@@ -545,7 +588,7 @@
     <img src="/static/logo.png" alt="롱롱이 vs 나" class="brand-logo" />
     <div style="display:flex; align-items:center; gap:7px;">
       <h1>롱롱이 vs 나</h1>
-      <span class="brand-badge">v16</span>
+      <span class="brand-badge">v16.2</span>
     </div>
   </div>
   <div class="top-actions">
@@ -615,46 +658,42 @@
   </div>
 
   <div class="card">
-    <div class="card-hd">
+    <div class="mb-toggle-hd" onclick="toggleMarketDetail()">
       <div class="card-title">시장 신호 <span id="mbRegime" class="badge b-score-lo">대기</span></div>
+      <span class="mb-chev" id="mbToggleText">상세 지표 보기 ▾</span>
     </div>
-    <div class="grid-4" id="mbGrid">
-      <div class="mb-item"><div class="mb-name">스캔 대기</div><div class="mb-desc">상단 [전체 스캔]을 눌러 시작하세요.</div></div>
+    <div class="mb-summary-line" id="mbSummaryLine" onclick="toggleMarketDetail()">
+      상단 <strong>[전체 스캔]</strong>을 누르면 현재 시장 분위기와 한 줄 평가가 표시됩니다.
     </div>
-    <div class="sector-strip" id="sectorStrip" style="display:none;"></div>
-  </div>
-
-  <div class="grid-2">
-    <div class="card">
-      <div class="card-hd">
-        <div class="card-title">상위 신호 TOP 8</div>
-        <button class="btn btn-sm" onclick="switchTab('scanner', document.querySelectorAll('.tab-btn')[1])">스캐너 →</button>
+    <div class="mb-detail-body" id="mbDetailBody">
+      <div class="grid-4" id="mbGrid">
+        <div class="mb-item"><div class="mb-name">스캔 대기</div><div class="mb-desc">상단 [전체 스캔]을 눌러 시작하세요.</div></div>
       </div>
-      <div class="tbl-scroll pc-only"><table>
-        <thead><tr><th>종목</th><th class="num">현재가</th><th class="num">목표</th><th class="num">점수</th><th>신호 · 수급</th></tr></thead>
-        <tbody id="dashTopSignals">
-          <tr><td colspan="5" class="muted" style="text-align:center;padding:16px;">스캔 후 표시됩니다.</td></tr>
-        </tbody>
-      </table></div>
-      <div id="dashTopMobile" class="mob-only m-card-list">
-        <div class="muted" style="text-align:center;padding:14px;">스캔 후 표시됩니다.</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-hd">
-        <div class="card-title">롱롱이 최근 일지</div>
-        <button class="btn btn-sm" onclick="switchTab('journal', document.querySelectorAll('.tab-btn')[2])">전체 →</button>
-      </div>
-      <div id="dashLLJournal" style="display:flex; flex-direction:column; gap:8px;">
-        <div class="subtext" style="padding:10px 0;">기록 없음</div>
-      </div>
+      <div class="sector-strip" id="sectorStrip" style="display:none;"></div>
     </div>
   </div>
 </div>
 
 <!-- TAB 2: SCANNER & CHART -->
 <div id="tab-scanner" class="tab-panel">
+  <div class="card" style="padding:10px 12px; margin-bottom:10px;">
+    <div class="mb-toggle-hd" onclick="toggleTop8Panel()">
+      <div class="card-title">🔥 상위 신호 TOP 8 <span class="subtext" id="top8SummaryCnt">(스캔 후 표시)</span></div>
+      <span class="mb-chev" id="top8ToggleText">펼쳐보기 ▾</span>
+    </div>
+    <div class="top8-acc-body" id="top8AccBody">
+      <div class="tbl-scroll pc-only"><table>
+        <thead><tr><th>종목</th><th class="num">현재가</th><th class="num">목표</th><th class="num">점수</th><th>신호 · 수급</th></tr></thead>
+        <tbody id="dashTopSignals">
+          <tr><td colspan="5" class="muted" style="text-align:center;padding:14px;">스캔 후 표시됩니다.</td></tr>
+        </tbody>
+      </table></div>
+      <div id="dashTopMobile" class="mob-only m-card-list">
+        <div class="muted" style="text-align:center;padding:12px;">스캔 후 표시됩니다.</div>
+      </div>
+    </div>
+  </div>
+
   <div class="scanner-layout">
     <div class="card" style="padding:10px;">
       <div class="filter-bar">
@@ -687,9 +726,9 @@
           <input type="checkbox" id="hideBlocked" checked onchange="renderScannerTable()" /> 차단숨김
         </label>
       </div>
-      <div class="scan-status-strip" id="scanStatusStrip">
-        <span>스캔 대기 중 · 정규화 100점 배점 적용</span>
-        <span class="subtext">검색 시 전체조회</span>
+      <div class="scan-status-strip">
+        <span id="scanStatusStrip">스캔 대기 중 · 100점 배점</span>
+        <button class="btn btn-sm mob-only" id="btnMobScanFold" onclick="toggleMobScannerList()" style="padding:2px 7px;">목록 접기 ▴</button>
       </div>
       <div class="scanner-list">
         <table class="pc-only">
@@ -728,8 +767,8 @@
           <label><input type="checkbox" id="ovIchi" checked onchange="drawChartOverlays()" /> ☁️ 구름대</label>
           <label><input type="checkbox" id="ovSqueezeZone" checked onchange="drawChartOverlays()" /> 🟧 스퀴즈구간</label>
           <label><input type="checkbox" id="ovMA" checked onchange="drawChartOverlays()" /> 이평</label>
-          <label><input type="checkbox" id="ovBB" onchange="drawChartOverlays()" /> 볼린저</label>
-          <label><input type="checkbox" id="ovKC" onchange="drawChartOverlays()" /> 켈트너</label>
+          <label><input type="checkbox" id="ovBB" checked onchange="drawChartOverlays()" /> 볼린저</label>
+          <label><input type="checkbox" id="ovKC" checked onchange="drawChartOverlays()" /> 켈트너</label>
           <label><input type="checkbox" id="ovAVWAP" checked onchange="drawChartOverlays()" /> AVWAP</label>
           <label><input type="checkbox" id="ovBottomLines" checked onchange="drawChartOverlays()" /> 💎 바닥/목표선</label>
           <label><input type="checkbox" id="ovDmiPanel" checked onchange="toggleDmiPanel()" /> 📊 DMI 차트</label>
@@ -758,6 +797,8 @@
         <span id="legMA120"><i class="leg-dot" style="background:#8b5cf6;"></i>120일선</span>
         <span id="legMA200"><i class="leg-dot" style="background:#0f172a;"></i>200일선</span>
         <span><i class="leg-dot" style="background:#ec4899;"></i>AVWAP</span>
+        <span><i class="leg-dot" style="background:#64748b;"></i>볼린저</span>
+        <span><i class="leg-dot" style="background:#ea580c;"></i>켈트너</span>
         <span style="margin-left:auto; display:inline-flex; gap:6px; align-items:center;">
           <span class="badge b-score-lo" id="chartModeBadge">일봉</span>
           <span style="font-weight:700; color:#334155;" id="chartCloudStatus"></span>
@@ -868,7 +909,7 @@
     <div class="card-hd">
       <div>
         <div class="card-title">매매 기록 및 롱롱이 판단 일지</div>
-        <div class="subtext">실제 체결된 매매·관망 일지를 상단에 깔끔한 1열 카드로 표시하고, ⏳ 매수대기 예약 내역은 맨 뒤에 분리 배치합니다.</div>
+        <div class="subtext">항목을 클릭하면 판단 근거와 주의할 점이 아래로 펼쳐집니다. (⏳ 매수대기 예약은 맨 뒤 배치)</div>
       </div>
       <div style="display:flex; gap:5px;">
         <button class="btn btn-sm btn-primary" onclick="loadTrades('all', this)">전체</button>
@@ -1300,7 +1341,6 @@ async function fetchState() {
   APP_STATE = data;
   populateSignalDropdown(data.signal_meta || {});
   renderAll();
-  loadDashboardLLJournal();
 }
 
 function populateSignalDropdown(meta) {
@@ -1495,10 +1535,65 @@ function renderPlayerCard(prefix, st, isUser) {
   }
 }
 
+function toggleMarketDetail() {
+  const body = document.getElementById('mbDetailBody');
+  const txt = document.getElementById('mbToggleText');
+  if (!body) return;
+  const isOpen = body.classList.toggle('open');
+  if (txt) txt.textContent = isOpen ? '접기 ▴' : '상세 지표 보기 ▾';
+}
+
+function toggleTop8Panel() {
+  const body = document.getElementById('top8AccBody');
+  const txt = document.getElementById('top8ToggleText');
+  if (!body) return;
+  const isOpen = body.classList.toggle('open');
+  if (txt) txt.textContent = isOpen ? '접기 ▴' : '펼쳐보기 ▾';
+}
+
+function toggleMobScannerList() {
+  const el = document.querySelector('.scanner-list');
+  const btn = document.getElementById('btnMobScanFold');
+  if (!el) return;
+  const hidden = el.style.display === 'none';
+  el.style.display = hidden ? '' : 'none';
+  if (btn) btn.textContent = hidden ? '목록 접기 ▴' : '목록 펼치기 ▾';
+}
+
 function renderMarketBreadth(mb) {
   const reg = document.getElementById('mbRegime');
-  reg.textContent = mb?.regime || '스캔 대기';
-  reg.className = 'badge ' + (mb?.active_count > 0 ? 'b-active' : 'b-score-lo');
+  const sumEl = document.getElementById('mbSummaryLine');
+  const regimeTxt = mb?.regime || '스캔 대기';
+  reg.textContent = regimeTxt;
+  reg.className = 'badge ' + (mb?.active_count > 0 ? 'b-active' : (regimeTxt.includes('경계') ? 'b-for-dump' : 'b-score-lo'));
+
+  if (sumEl) {
+    if (!mb || !mb.signals || mb.signals.length === 0) {
+      sumEl.innerHTML = '상단 <strong>[전체 스캔]</strong>을 누르면 현재 시장 분위기와 한 줄 평가가 표시됩니다.';
+    } else {
+      const st = mb.stats || {};
+      const mi = mb.market_investor || {};
+      const bits = [];
+      if (st.kospi) bits.push(`코스피 ${Number(st.kospi).toLocaleString('ko-KR')}`);
+      if (st.kosdaq) bits.push(`코스닥 ${Number(st.kosdaq).toLocaleString('ko-KR')}`);
+      if (st.vix) bits.push(`VIX ${st.vix}`);
+      if (mi.KOSPI && mi.KOSPI.foreign !== undefined) {
+        const kf = mi.KOSPI.foreign;
+        bits.push(`외국인 ${kf >= 0 ? '+' : ''}${Number(kf).toLocaleString('ko-KR')}억`);
+      }
+      let evalLine = '방향성 탐색 구간입니다. 거래량이 붙는 주도주 위주로 선별 대응하세요.';
+      if (regimeTxt.includes('경계')) {
+        evalLine = '시장 변동성이 높아진 구간입니다. 현금 비중을 지키며 지지선 확인 후 보수적으로 대응하세요.';
+      } else if (mb.active_count >= 2) {
+        evalLine = '시장 폭과 수급이 모두 우호적인 강세 흐름입니다. 주도주 중심의 분할 진입에 유리한 환경이에요.';
+      } else if (mb.active_count >= 1) {
+        evalLine = '우호적인 반등·수급 신호가 포착된 장세입니다. 추세가 살아있는 상위 주도주 위주로 대응하기 좋아요.';
+      }
+      const statSub = bits.length ? `<div class="subtext" style="margin-top:3px;">${bits.join(' · ')}</div>` : '';
+      sumEl.innerHTML = `<div style="font-weight:700; color:#1e293b;">${evalLine}</div>${statSub}`;
+    }
+  }
+
   const grid = document.getElementById('mbGrid');
   if (!mb || !mb.signals || mb.signals.length === 0) return;
   grid.innerHTML = mb.signals.map(s => `
@@ -1511,12 +1606,13 @@ function renderMarketBreadth(mb) {
     </div>
   `).join('');
 }
-
 function renderDashTopSignals(results) {
   const tbody = document.getElementById('dashTopSignals');
   const mBox = document.getElementById('dashTopMobile');
   let valid = results.filter(r => !r.is_blocked && r.score >= 65).slice(0, 8);
   if (valid.length === 0) valid = results.filter(r => !r.is_blocked && r.score >= 50).slice(0, 8);
+  const cntEl = document.getElementById('top8SummaryCnt');
+  if (cntEl) cntEl.textContent = valid.length ? `(${valid.length}종목 · 1위 ${valid[0].name} ${valid[0].score}점)` : '(스캔 후 표시)';
   if (valid.length === 0) {
     const emptyMsg = results.length ? '현재 기준 점수 이상의 종목이 없습니다. (관망 장세)' : '상단 [전체 스캔]을 눌러 시작하세요.';
     tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;padding:18px;">${emptyMsg}</td></tr>`;
@@ -1613,22 +1709,23 @@ function renderScannerTable() {
   }
 
   if (filtered.length === 0) {
+    const rawQ = (document.getElementById('scanSearch').value || '').trim();
+    const addBtnHtml = rawQ
+      ? `<button class="btn btn-sm btn-primary" onclick="openAddModalWithQuery()">+ '${rawQ.replace(/</g, '')}' 신규 종목 검색·추가</button>`
+      : `<button class="btn btn-sm btn-primary" onclick="setMinScoreAndRender(65)">65점 이상 (${hi65Cnt})</button>
+         <button class="btn btn-sm" onclick="setMinScoreAndRender(50)">50점 이상 (${hi50Cnt})</button>
+         <button class="btn btn-sm" onclick="setMinScoreAndRender(1)">신호 종목 전체</button>`;
+    const emptyTitle = rawQ
+      ? `유니버스에 <strong>'${rawQ.replace(/</g, '')}'</strong> 종목이 아직 등록되어 있지 않습니다.`
+      : `현재 <strong>${minScore}점 이상</strong> 조건에 해당하는 종목이 없습니다.`;
     tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:24px;">
-      <div class="muted" style="margin-bottom:8px;">현재 <strong>${minScore}점 이상</strong> 조건에 해당하는 종목이 없습니다.</div>
-      <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
-        <button class="btn btn-sm btn-primary" onclick="setMinScoreAndRender(65)">65점 이상 (${hi65Cnt})</button>
-        <button class="btn btn-sm" onclick="setMinScoreAndRender(50)">50점 이상 (${hi50Cnt})</button>
-        <button class="btn btn-sm" onclick="setMinScoreAndRender(1)">신호 종목 전체</button>
-      </div>
+      <div class="muted" style="margin-bottom:8px;">${emptyTitle}</div>
+      <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">${addBtnHtml}</div>
     </td></tr>`;
     if (mList) {
       mList.innerHTML = `<div style="text-align:center;padding:16px;">
-        <div class="muted" style="margin-bottom:8px;">현재 <strong>${minScore}점 이상</strong> 조건에 맞는 종목이 없습니다.</div>
-        <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
-          <button class="btn btn-sm btn-primary" onclick="setMinScoreAndRender(65)">65점 이상 (${hi65Cnt})</button>
-          <button class="btn btn-sm" onclick="setMinScoreAndRender(50)">50점 이상 (${hi50Cnt})</button>
-          <button class="btn btn-sm" onclick="setMinScoreAndRender(1)">전체 보기</button>
-        </div>
+        <div class="muted" style="margin-bottom:8px;">${emptyTitle}</div>
+        <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">${addBtnHtml}</div>
       </div>`;
     }
     return;
@@ -1772,6 +1869,10 @@ async function selectStock(code) {
     }
     renderSelectedStock(data);
     if (window.innerWidth <= 768) {
+      const sl = document.querySelector('.scanner-list');
+      const fb = document.getElementById('btnMobScanFold');
+      if (sl) sl.style.display = 'none';
+      if (fb) fb.textContent = '목록 펼치기 ▾';
       document.getElementById('chartStockTitle')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   } catch (e) {
@@ -1869,7 +1970,9 @@ function renderSelectedStock(data) {
     const mCls = (m240.severity === 'breakdown' || m240.double_down) ? 'bad' : (m240.severity === 'healthy' || m240.severity === 'breakout' ? 'ok' : 'warn');
     const gateBadge = gate.is_bottom_long
       ? `<span class="badge b-bot-long">${gate.status}</span>`
-      : (gate.allow_buy ? `<span class="badge b-active">${gate.status}</span>` : `<span class="badge b-double-dn">${gate.status}</span>`);
+      : (gate.mode === 'longlong_skip'
+        ? `<span class="badge b-dmi">${gate.status}</span>`
+        : (gate.allow_buy ? `<span class="badge b-active">${gate.status}</span>` : `<span class="badge b-double-dn">${gate.status}</span>`));
     const rsTag = rs.available ? `<span class="badge ${rs.tier==='leader'?'b-rs':(rs.tier==='laggard'?'b-for-dump':'b-score-lo')}">${rs.label} (상위 ${100 - (rs.rs_rank||50)}%)</span>` : '';
     const catTag = cat.status ? `<span class="badge ${cat.has_catalyst?'b-active':'b-quiet'}">${cat.status}</span>` : '';
     const secTag = sec.label ? `<span class="badge ${sec.tier==='leading'?'b-imminent':(sec.tier==='strong'?'b-active':'b-score-lo')}">${sec.label}${sec.bonus > 0 ? ' +'+sec.bonus : (sec.bonus < 0 ? ' '+sec.bonus : '')}</span>` : '';
@@ -2388,12 +2491,19 @@ async function recordUserHold() {
   if (data.ok) { toast('오늘 관망 기록이 저장되었습니다.'); fetchState(); }
 }
 
-function _buildSingleJournalCard(t, compact=false) {
+function toggleJournalCard(cardEl) {
+  if (!cardEl) return;
+  const open = cardEl.classList.toggle('expanded');
+  const chev = cardEl.querySelector('.j-chev');
+  if (chev) chev.textContent = open ? '접기 ▴' : '근거 ▾';
+}
+
+function _buildSingleJournalCard(t) {
   const isLL = t.player === 'longlong';
   const isWait = t.side === 'WAIT_BUY';
-  const sideBadge = t.side === 'BUY' ? '<span class="badge b-buy">매수 체결</span>'
-                  : (isWait ? '<span class="badge b-wait">⏳ 매수대기 예약</span>'
-                  : (t.side === 'SELL' ? '<span class="badge b-sell">매도 청산</span>' : '<span class="badge b-hold">관망 / 홀딩</span>'));
+  const sideBadge = t.side === 'BUY' ? '<span class="badge b-buy">매수</span>'
+                  : (isWait ? '<span class="badge b-wait">⏳ 매수대기</span>'
+                  : (t.side === 'SELL' ? '<span class="badge b-sell">매도</span>' : '<span class="badge b-hold">관망</span>'));
   const who = isLL ? '<span class="badge" style="background:#f5f3ff;color:#6d28d9;">롱롱이</span>'
                    : '<span class="badge" style="background:#eff6ff;color:#1d4ed8;">나</span>';
   const sigChips = (t.signals || []).map(s => {
@@ -2410,25 +2520,25 @@ function _buildSingleJournalCard(t, compact=false) {
     metricsHtml = `
       <div class="j-metrics">
         <div class="j-metric">
-          <span class="j-metric-lbl">${isWait ? '⏳ 지정 매수가' : '체결가'}</span>
+          <span class="j-metric-lbl">${isWait ? '지정가' : '체결가'}</span>
           <span class="j-metric-val ${isWait ? 'amber' : ''}">${fmtNum(t.price)}원</span>
-          <span class="subtext" style="font-weight:700;color:#1e293b;">${fmtNum(t.qty)}주 (${fmtMan(totalAmt)})</span>
+          <span class="subtext">${fmtNum(t.qty)}주 (${fmtMan(totalAmt)})</span>
         </div>
         <span class="j-metric-sep">|</span>
         <div class="j-metric">
-          <span class="j-metric-lbl">🎯 1차 목표</span>
+          <span class="j-metric-lbl">목표가</span>
           <span class="j-metric-val up">${t.target_price > 0 ? fmtNum(t.target_price)+'원' : '-'}</span>
-          ${tpPct ? `<span class="subtext up" style="font-weight:700;">(+${tpPct}%)</span>` : ''}
+          ${tpPct ? `<span class="subtext up">(+${tpPct}%)</span>` : ''}
         </div>
         <span class="j-metric-sep">|</span>
         <div class="j-metric">
-          <span class="j-metric-lbl">🛡️ 손절가</span>
+          <span class="j-metric-lbl">손절가</span>
           <span class="j-metric-val down">${t.stop_loss > 0 ? fmtNum(t.stop_loss)+'원' : '-'}</span>
-          ${slPct ? `<span class="subtext down" style="font-weight:700;">(${slPct}%)</span>` : ''}
+          ${slPct ? `<span class="subtext down">(${slPct}%)</span>` : ''}
         </div>
         <span class="j-metric-sep">|</span>
         <div class="j-metric">
-          <span class="j-metric-lbl">⏱️ 목표기간</span>
+          <span class="j-metric-lbl">목표기간</span>
           <span class="j-metric-val purple" style="font-size:12px;">${t.holding_period || '중기 스윙'}</span>
         </div>
       </div>
@@ -2439,7 +2549,7 @@ function _buildSingleJournalCard(t, compact=false) {
         <div class="j-metric">
           <span class="j-metric-lbl">청산가</span>
           <span class="j-metric-val">${fmtNum(t.price)}원</span>
-          <span class="subtext" style="font-weight:700;color:#1e293b;">${fmtNum(t.qty)}주 (${fmtMan(totalAmt)})</span>
+          <span class="subtext">${fmtNum(t.qty)}주 (${fmtMan(totalAmt)})</span>
         </div>
         <span class="j-metric-sep">|</span>
         <div class="j-metric">
@@ -2448,7 +2558,7 @@ function _buildSingleJournalCard(t, compact=false) {
         </div>
         <span class="j-metric-sep">|</span>
         <div class="j-metric">
-          <span class="j-metric-lbl">⏱️ 보유 이력</span>
+          <span class="j-metric-lbl">보유기간</span>
           <span class="j-metric-val" style="font-size:12px;">${t.holding_period || '청산 완료'}</span>
         </div>
       </div>
@@ -2459,68 +2569,75 @@ function _buildSingleJournalCard(t, compact=false) {
     ? `<div class="j-box-reason"><div class="j-box-title">${isWait ? '📌 매수 · 지정가 대기 이유' : '📌 진입 / 판단 근거'}</div>${linesToUl(t.reason)}</div>` : '';
   const cautionHtml = t.caution
     ? `<div class="j-box-caution"><div class="j-box-title">⚠️ 주의깊게 봐야 할 점</div>${linesToUl(t.caution)}</div>` : '';
-  const bodyCls = (compact || !reasonHtml || !cautionHtml) ? 'j-body single' : 'j-body';
+  const bodyCls = (!reasonHtml || !cautionHtml) ? 'j-body single' : 'j-body';
   const cardCls = isWait ? 'wait-card' : (isLL ? 'll' : 'usr');
+  const chartBtn = (t.code && t.code !== 'HOLD')
+    ? `<button class="btn btn-sm" onclick="event.stopPropagation(); openStockInScanner('${t.code}')">차트 보기 →</button>` : '';
+  const hasDetail = !!(reasonHtml || cautionHtml || sigChips || chartBtn);
 
-  return `<div class="journal-card ${cardCls}">
+  const rivalLines = (!isLL && t.rival_comment)
+    ? String(t.rival_comment).split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 2)
+    : [];
+  const rivalHtml = rivalLines.length
+    ? `<div class="ll-rival-bubble">
+         <span style="font-size:15px; line-height:1.2;">🤖</span>
+         <div>
+           <span class="ll-rival-tag">롱롱이의 한마디</span>
+           <div>${rivalLines.map(l => `<div>"${l}"</div>`).join('')}</div>
+         </div>
+       </div>`
+    : '';
+
+  return `<div class="journal-card j-acc ${cardCls}" onclick="toggleJournalCard(this)">
     <div class="j-head">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         ${who} ${sideBadge}
         <strong style="font-size:14px;">${t.stock_name}</strong>
-        ${t.code && t.code !== 'HOLD' ? `<button class="btn btn-sm" onclick="openStockInScanner('${t.code}')">차트 보기</button>` : ''}
-        ${sigChips}
       </div>
-      <span class="subtext">${t.trade_date} ${t.trade_time}</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="subtext">${t.trade_date} ${t.trade_time}</span>
+        ${hasDetail ? '<span class="j-chev">근거 ▾</span>' : ''}
+      </div>
     </div>
     ${metricsHtml}
-    ${(reasonHtml || cautionHtml) ? `<div class="${bodyCls}">${reasonHtml}${cautionHtml}</div>` : ''}
+    ${rivalHtml}
+    ${hasDetail ? `<div class="j-detail" onclick="event.stopPropagation()">
+      ${(sigChips || chartBtn) ? `<div class="j-detail-bar"><div style="display:flex;gap:4px;flex-wrap:wrap;">${sigChips}</div>${chartBtn}</div>` : ''}
+      ${(reasonHtml || cautionHtml) ? `<div class="${bodyCls}">${reasonHtml}${cautionHtml}</div>` : ''}
+    </div>` : ''}
   </div>`;
 }
 
 function renderJournalCards(trades, targetId, maxCount=100) {
   const box = document.getElementById(targetId);
+  if (!box) return;
   const raw = trades || [];
   if (raw.length === 0) {
     box.innerHTML = '<div class="muted" style="padding:12px;">아직 기록된 매매·대기·관망 일지가 없습니다.</div>';
     return;
   }
 
-  const isDash = (targetId === 'dashLLJournal');
   const executed = raw.filter(t => t.side !== 'WAIT_BUY');
   const waiting = raw.filter(t => t.side === 'WAIT_BUY');
 
-  if (isDash) {
-    // Dashboard compact widget: prioritize executed trades FIRST, then pending wait orders behind them!
-    const ordered = executed.concat(waiting).slice(0, maxCount);
-    box.innerHTML = ordered.map(t => _buildSingleJournalCard(t, true)).join('');
-    return;
-  }
-
-  // Full Journal Tab: Executed Trades & Holds at TOP, Pending WAIT_BUY strictly at the VERY BACK!
   let htmlOut = '';
   const execSlice = executed.slice(0, maxCount);
   const waitSlice = waiting.slice(0, maxCount);
 
   if (execSlice.length > 0) {
-    htmlOut += `<div class="journal-section-hd"><span>📋 체결된 매매 & 관망 일지 (${execSlice.length}건)</span><span class="subtext">최신순</span></div>`;
-    htmlOut += execSlice.map(t => _buildSingleJournalCard(t, false)).join('');
+    htmlOut += `<div class="journal-section-hd"><span>📋 체결된 매매 & 관망 일지 (${execSlice.length}건)</span><span class="subtext">항목 클릭 시 판단 근거 펼침</span></div>`;
+    htmlOut += execSlice.map(t => _buildSingleJournalCard(t)).join('');
   } else {
     htmlOut += '<div class="muted" style="padding:10px 4px;">아직 체결된 매매 기록이 없습니다.</div>';
   }
 
   if (waitSlice.length > 0) {
-    htmlOut += `<div class="journal-section-hd wait-hd"><span>⏳ 지정가 매수대기 예약 내역 (${waitSlice.length}건)</span><span class="subtext">실제 체결 전 예약 기록 (맨 뒤 배치)</span></div>`;
-    htmlOut += waitSlice.map(t => _buildSingleJournalCard(t, false)).join('');
+    htmlOut += `<div class="journal-section-hd wait-hd"><span>⏳ 지정가 매수대기 예약 내역 (${waitSlice.length}건)</span><span class="subtext">클릭 시 대기 사유 펼침</span></div>`;
+    htmlOut += waitSlice.map(t => _buildSingleJournalCard(t)).join('');
   }
 
   box.innerHTML = htmlOut;
 }
-async function loadDashboardLLJournal() {
-  const res = await fetch('/api/trades?player=longlong');
-  const data = await res.json();
-  if (data.ok) renderJournalCards(data.trades, 'dashLLJournal', 2);
-}
-
 async function loadTrades(filter='all', btn=null) {
   if (btn) {
     btn.parentElement.querySelectorAll('.btn').forEach(b => b.classList.remove('btn-primary'));
@@ -2569,6 +2686,15 @@ async function loadMonthly() {
 
 let _STOCK_SEARCH_TIMER = null;
 let _LAST_SEARCH_ITEMS = [];
+
+function openAddModalWithQuery() {
+  const q = (document.getElementById('scanSearch')?.value || '').trim();
+  openAddModal();
+  if (q) {
+    document.getElementById('newStockCode').value = q;
+    onStockSearchInput(q);
+  }
+}
 
 function openAddModal() {
   document.getElementById('addStockMsg').textContent = '';

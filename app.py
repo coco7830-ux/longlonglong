@@ -11,7 +11,7 @@ import indicators as ind
 import longlong
 import cloud_sync
 
-APP_VERSION = "16.0"
+APP_VERSION = "16.2"
 
 
 def _get_resource_dir():
@@ -686,7 +686,7 @@ def api_chart(code):
         analysis["sector_info"] = scanned_hit.get("sector_info", analysis["sector_info"])
         sec_bonus = scanned_hit.get("score_breakdown", {}).get("sector_bonus", 0)
         if sec_bonus != 0 and not analysis["is_blocked"]:
-            if not (sec_bonus > 0 and (not analysis["mtf_gate"]["allow_buy"] or analysis["score_breakdown"].get("cap_applied") is not None)):
+            if not (sec_bonus > 0 and ((not analysis["mtf_gate"]["allow_buy"] and analysis["mtf_gate"].get("mode") != "longlong_skip") or analysis["score_breakdown"].get("cap_applied") is not None)):
                 analysis["score"] = max(10, min(100, analysis["score"] + sec_bonus))
                 g_c = "S" if analysis["score"] >= 80 else ("A" if analysis["score"] >= 70 else ("B" if analysis["score"] >= 55 else ("C" if analysis["score"] >= 40 else "D")))
                 analysis["grade"] = g_c
@@ -742,11 +742,35 @@ def api_trade():
     with SCAN_LOCK:
         SCAN_STATE["price_map"][code] = cur_price
         pmap = dict(SCAN_STATE["price_map"])
+        scan_an = next((r for r in SCAN_STATE["results"] if r["code"] == code), None)
+        k_df = SCAN_STATE.get("kospi_df")
+
+    # If buying a stock not yet scanned (e.g. freshly added stock), run quick analysis for accurate rival commentary!
+    if side == "BUY" and scan_an is None:
+        try:
+            df_full = df_mod.fetch_naver_fchart(code, count=400, timeframe="day", use_cache=True)
+            if df_full is not None and len(df_full) >= 120:
+                scan_an = ind.analyze_stock(code, u["name"], u["sector"], u["revenue_eok"], df_full, kospi_df=k_df)
+        except Exception:
+            scan_an = None
+
+    est_realized_pct = 0.0
+    if side == "SELL":
+        u_st_pre = db.get_account_state("user", price_map=pmap)
+        pos_pre = next((p for p in (u_st_pre.get("positions") or []) if p["code"] == code), None)
+        if pos_pre and pos_pre.get("avg_price", 0) > 0:
+            est_realized_pct = (cur_price - float(pos_pre["avg_price"])) / float(pos_pre["avg_price"]) * 100.0
+
+    rival_msg = longlong.generate_rival_comment(
+        side=side, stock_name=u["name"], price=cur_price, qty=int(qty or 0),
+        analysis=scan_an, user_reason=reason, realized_pct=est_realized_pct,
+    )
 
     try:
         tid = db.execute_trade(
             player="user", code=code, stock_name=u["name"], side=side,
             qty=int(qty), price=cur_price, reason=reason, caution=caution, signals=[],
+            rival_comment=rival_msg,
         )
         db.touch_mutation_timestamp()
         cloud_sync.push_state()
@@ -781,10 +805,15 @@ def api_pending_create():
         return jsonify({"ok": False, "error": f"지정가({limit_price:,.0f}원)는 현재가({cur_price:,.0f}원)보다 낮아야 매수대기 예약이 가능합니다."}), 400
 
     try:
+        rival_msg = longlong.generate_rival_comment(
+            side="WAIT_BUY", stock_name=u["name"], price=cur_price, qty=qty,
+            user_reason=reason, limit_price=limit_price,
+        )
         oid = db.create_pending_order(
             player="user", code=code, stock_name=u["name"], limit_price=limit_price,
             qty=qty, reason=reason, caution="지정가 도달 시 자동 체결",
             signals=["⏳지정가대기"], valid_days=valid_days,
+            rival_comment=rival_msg,
         )
         db.touch_mutation_timestamp()
         cloud_sync.push_state()
@@ -815,7 +844,8 @@ def api_user_hold():
     data = request.get_json(force=True) or {}
     memo = str(data.get("reason", "")).strip() or "오늘은 매매 없이 기존 포지션/현금 관망 유지"
     pmap = get_current_prices_for_holdings()
-    db.record_hold_journal("user", reason=memo, caution="", signals=["관망"])
+    rival_msg = longlong.generate_rival_comment(side="HOLD", stock_name="관망", user_reason=memo)
+    db.record_hold_journal("user", reason=memo, caution="", signals=["관망"], rival_comment=rival_msg)
     db.record_daily_snapshot("user", price_map=pmap)
     db.touch_mutation_timestamp()
     cloud_sync.push_state()
@@ -897,7 +927,22 @@ def api_trades():
     player = request.args.get("player")
     if player not in ("user", "longlong"):
         player = None
-    return jsonify({"ok": True, "trades": db.get_trades(player=player, limit=150)})
+    trades = db.get_trades(player=player, limit=150)
+    with SCAN_LOCK:
+        scan_by_code = {r["code"]: r for r in SCAN_STATE["results"]}
+    for t in trades:
+        if t.get("player") == "user" and not str(t.get("rival_comment") or "").strip():
+            t["rival_comment"] = longlong.generate_rival_comment(
+                side=t.get("side"),
+                stock_name=t.get("stock_name") or "",
+                price=t.get("price") or 0,
+                qty=t.get("qty") or 0,
+                analysis=scan_by_code.get(t.get("code")),
+                user_reason=t.get("reason") or "",
+                realized_pct=t.get("realized_pct") or 0.0,
+                limit_price=t.get("price") or 0,
+            )
+    return jsonify({"ok": True, "trades": trades})
 
 
 @app.route("/api/monthly", methods=["GET"])

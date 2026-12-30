@@ -141,6 +141,7 @@ def init_db(db_path=None, default_universe=None):
     _ensure_column(cur, "trades", "holding_period", "TEXT DEFAULT ''")
     _ensure_column(cur, "trades", "rr_ratio", "REAL DEFAULT 0")
     _ensure_column(cur, "pending_orders", "ai_comment", "TEXT DEFAULT ''")
+    _ensure_column(cur, "trades", "rival_comment", "TEXT DEFAULT ''")
 
     cur.execute("""
     CREATE TABLE IF NOT EXISTS daily_snapshots (
@@ -393,6 +394,7 @@ def create_pending_order(
     valid_days=5,
     created_date=None,
     ai_comment="",
+    rival_comment="",
     db_path=None,
 ):
     limit_price = round(float(limit_price))
@@ -499,14 +501,14 @@ def create_pending_order(
         """INSERT INTO trades
         (player, trade_date, trade_time, code, stock_name, side, qty, price, amount, fee,
          realized_pnl, realized_pct, reason, caution, signals_json,
-         stop_loss, target_price, holding_period, rr_ratio)
-        VALUES (?, ?, ?, ?, ?, 'WAIT_BUY', ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?)""",
+         stop_loss, target_price, holding_period, rr_ratio, rival_comment)
+        VALUES (?, ?, ?, ?, ?, 'WAIT_BUY', ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             player, cdate, ctime, code, stock_name, qty, limit_price, amount,
             reason.strip(), caution.strip(), json.dumps(signals or [], ensure_ascii=False),
             round(float(stop_loss or 0)), round(float(target_price or 0)),
             str(holding_period or "") + f" (만료 {expires_date[5:]})",
-            round(float(rr_ratio or 0), 2),
+            round(float(rr_ratio or 0), 2), str(rival_comment or "").strip(),
         ),
     )
 
@@ -934,6 +936,7 @@ def execute_trade(
     trade_date=None,
     ai_comment="",
     pullback_price=0.0,
+    rival_comment="",
     db_path=None,
 ):
     side = side.upper().strip()
@@ -1067,8 +1070,8 @@ def execute_trade(
         """INSERT INTO trades
         (player, trade_date, trade_time, code, stock_name, side, qty, price, amount, fee,
          realized_pnl, realized_pct, reason, caution, signals_json,
-         stop_loss, target_price, holding_period, rr_ratio)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+         stop_loss, target_price, holding_period, rr_ratio, rival_comment)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             player,
             tdate,
@@ -1089,6 +1092,7 @@ def execute_trade(
             round(float(target_price or 0)),
             str(holding_period or "").strip(),
             round(float(rr_ratio or 0), 2),
+            str(rival_comment or "").strip(),
         ),
     )
     trade_id = cur.lastrowid
@@ -1099,7 +1103,7 @@ def execute_trade(
     return trade_id
 
 
-def record_hold_journal(player, reason, caution, signals=None, holding_period="당일 관망", trade_date=None, db_path=None):
+def record_hold_journal(player, reason, caution, signals=None, holding_period="당일 관망", trade_date=None, rival_comment="", db_path=None):
     tdate = trade_date or today_str()
     ttime = now_time_str()
     conn = get_conn(db_path)
@@ -1109,17 +1113,17 @@ def record_hold_journal(player, reason, caution, signals=None, holding_period="�
     ).fetchone()
     if existing:
         conn.execute(
-            "UPDATE trades SET trade_time = ?, reason = ?, caution = ?, signals_json = ?, holding_period = ? WHERE id = ?",
-            (ttime, reason.strip(), caution.strip(), json.dumps(signals or [], ensure_ascii=False), holding_period, existing["id"]),
+            "UPDATE trades SET trade_time = ?, reason = ?, caution = ?, signals_json = ?, holding_period = ?, rival_comment = ? WHERE id = ?",
+            (ttime, reason.strip(), caution.strip(), json.dumps(signals or [], ensure_ascii=False), holding_period, str(rival_comment or "").strip(), existing["id"]),
         )
         tid = existing["id"]
     else:
         cur = conn.execute(
             """INSERT INTO trades
             (player, trade_date, trade_time, code, stock_name, side, qty, price, amount, fee,
-             realized_pnl, realized_pct, reason, caution, signals_json, holding_period)
-            VALUES (?, ?, ?, 'HOLD', '관망 / 홀딩 유지', 'HOLD', 0, 0, 0, 0, 0, 0, ?, ?, ?, ?)""",
-            (player, tdate, ttime, reason.strip(), caution.strip(), json.dumps(signals or [], ensure_ascii=False), holding_period),
+             realized_pnl, realized_pct, reason, caution, signals_json, holding_period, rival_comment)
+            VALUES (?, ?, ?, 'HOLD', '관망 / 홀딩 유지', 'HOLD', 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?)""",
+            (player, tdate, ttime, reason.strip(), caution.strip(), json.dumps(signals or [], ensure_ascii=False), holding_period, str(rival_comment or "").strip()),
         )
         tid = cur.lastrowid
     conn.commit()
@@ -1302,8 +1306,8 @@ def import_state_dict(payload, db_path=None):
                 """INSERT INTO trades
                 (id, player, trade_date, trade_time, code, stock_name, side, qty, price, amount, fee,
                  realized_pnl, realized_pct, reason, caution, signals_json,
-                 stop_loss, target_price, holding_period, rr_ratio)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 stop_loss, target_price, holding_period, rr_ratio, rival_comment)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     r.get("id"), r["player"], r["trade_date"], r["trade_time"], r["code"], r["stock_name"],
                     r["side"], int(r["qty"]), float(r["price"]), float(r["amount"]), float(r.get("fee") or 0),
@@ -1311,6 +1315,7 @@ def import_state_dict(payload, db_path=None):
                     str(r.get("reason") or ""), str(r.get("caution") or ""), str(r.get("signals_json") or "[]"),
                     float(r.get("stop_loss") or 0), float(r.get("target_price") or 0),
                     str(r.get("holding_period") or ""), float(r.get("rr_ratio") or 0),
+                    str(r.get("rival_comment") or ""),
                 ),
             )
 

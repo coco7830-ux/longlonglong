@@ -2102,6 +2102,24 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         and not foreign_warning
     )
 
+    # v16.2: 주봉은 과거 하락으로 훼손돼 있더라도, 현재 스퀴즈/돌파 반등이 살아있는 종목 판별!
+    # -> 객관적 점수는 정상 부여하고, 롱롱이 매수 여부만 보수적 룰로 분리합니다.
+    imm_cnt = sum(1 for s in signals if s.get('is_imminent'))
+    has_active_rebound_breakout = bool(
+        not daily_health["is_falling"]
+        and double_ma_info["state"] != "down"
+        and not dmi_info["is_imminent_dc"]
+        and not dmi_info["is_dead_cross"]
+        and (
+            is_coiling_setup
+            or weekly_ctx.get("w_sq_on")
+            or weekly_ctx.get("w_sq_fired")
+            or imm_cnt >= 1
+            or daily_health["trend_state"] in ("uptrend", "healthy_pullback")
+            or m240_ctx["severity"] in ("breakout", "healthy")
+        )
+    )
+
     # ---------------------------------------------------------
     # Pillar 1: 🏆 추세 · 상대강도(RS) 주도력 (Max 25점)
     # ---------------------------------------------------------
@@ -2120,8 +2138,12 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         p1_score += 5
         p1_tags.append("주봉중립")
     else:
-        p1_score += 2 if weekly_ctx["w_damage_severity"] == "moderate" else 0
-        p1_tags.append("주봉훼손")
+        if has_active_rebound_breakout:
+            p1_score += 8 if (is_coiling_setup and imm_cnt >= 1) else 7
+            p1_tags.append("주봉약세·스퀴즈돌파" if is_coiling_setup else "주봉약세·단기돌파")
+        else:
+            p1_score += 2 if weekly_ctx["w_damage_severity"] == "moderate" else 0
+            p1_tags.append("주봉훼손")
 
     if weekly_ctx["w_above_cloud"]:
         p1_score += 3
@@ -2143,7 +2165,7 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
     elif rs_info["tier"] == "inline":
         p1_score += 3
     else:
-        p1_score += 2 if (reg == "BOTTOM_REVERSAL" or is_bottom_value_play) else 0
+        p1_score += 2 if (reg == "BOTTOM_REVERSAL" or is_bottom_value_play or has_active_rebound_breakout) else 0
         p1_tags.append(f"RS{rs_info['rs_60d']:+.0f}%")
 
     p1_score = min(25, p1_score)
@@ -2307,9 +2329,16 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
     if daily_health["trend_state"] == "active_breakdown" and not is_bottom_value_play:
         cap_candidates.append((54, "일봉 구름 하단 급락 진행"))
         block_reasons.append("일봉 구름 하단 급락 진행")
+    weekly_only_skip = False
     if weekly_ctx["w_damage_severity"] in ("critical", "high") and not is_bottom_value_play:
-        cap_candidates.append((52, "주봉 120·200주선 훼손"))
-        block_reasons.append("주봉 120·200주선 훼손")
+        if has_active_rebound_breakout:
+            # v16.2: 단기 스퀴즈·돌파가 살아있으면 객관적 점수에 52점 강제 상한을 걸지 않음!
+            # 롱롱이만 보수적 룰로 매수를 보류(패스)합니다.
+            block_reasons.append("주봉 120·200주선 훼손 (롱롱이 보수적 패스)")
+            weekly_only_skip = True
+        else:
+            cap_candidates.append((52, "주봉 120·200주선 훼손"))
+            block_reasons.append("주봉 120·200주선 훼손")
     if foreign_warning:
         cap_candidates.append((58, "외국인 실질 이탈·수급 악화"))
         block_reasons.append("외국인 실질 이탈")
@@ -2342,6 +2371,8 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         gate_mode, gate_status = "pullback_watch", "🔄 주봉긍정 · 일봉 눌림조정 (지지선 대기)"
     elif allow_buy:
         gate_mode, gate_status = "trend", "✅ 5대 영역 검증 통과 (매수 가능)"
+    elif weekly_only_skip and len(block_reasons) == 1 and not is_pump_blocked and not is_ultra_safe_blocked:
+        gate_mode, gate_status = "longlong_skip", "🤖 롱롱이 보수적 패스 (주봉 훼손 · 차트 점수는 정상 반영)"
     else:
         gate_mode, gate_status = "blocked", f"⛔ 진입 보류 ({' · '.join(block_reasons[:2])})"
 
