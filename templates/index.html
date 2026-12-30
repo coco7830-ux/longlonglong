@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="롱롱이vs나" />
 <meta name="theme-color" content="#ffffff" />
-<title>롱롱이 vs 나 v16.2</title>
+<title>롱롱이 vs 나 v16.3</title>
 <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
 <link rel="apple-touch-icon" href="/static/logo.png" />
@@ -579,6 +579,59 @@
   .stock-suggest-item:last-child { border-bottom: none; }
   .stock-suggest-item:hover { background: #eff6ff; }
 
+
+  /* v16.3 Eye-Comfort Collapsible Chart Tools & Grouped Journal Folders */
+  #chartCard { scroll-margin-top: 92px; }
+  .chart-util-bar {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    margin-bottom: 6px;
+  }
+  .util-toggle-btn {
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+    padding: 4px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .util-toggle-btn.active {
+    background: #eff6ff; border-color: #93c5fd; color: #1d4ed8;
+  }
+  .chart-controls.collapsible-box { display: none; }
+  .chart-controls.collapsible-box.open { display: flex; }
+  .recent5-bar.collapsible-box { display: none; }
+  .recent5-bar.collapsible-box.open { display: flex; }
+
+  .j-group {
+    border: 1px solid var(--border); border-radius: 9px;
+    background: #fff; overflow: hidden;
+  }
+  .j-group.ll-grp { border-left: 4px solid var(--purple); }
+  .j-group.usr-grp { border-left: 4px solid var(--primary); }
+  .j-group.wait-grp { border-left: 4px solid var(--amber); background: #fffdf8; }
+  .j-group-hd {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 11px 13px; cursor: pointer; user-select: none;
+    background: transparent; transition: background .12s;
+  }
+  .j-group-hd:hover { background: #f8fafc; }
+  .j-group-left {
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0;
+  }
+  .j-group-title { font-size: 13.5px; font-weight: 800; color: #0f172a; }
+  .j-group-preview {
+    font-size: 11.5px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px;
+  }
+  .j-group-body {
+    display: none; flex-direction: column; gap: 8px;
+    padding: 0 10px 10px 10px; border-top: 1px dashed #e2e8f0;
+    padding-top: 9px;
+  }
+  .j-group.open .j-group-body { display: flex; }
+  @media (max-width: 768px) {
+    .j-group-preview { max-width: 170px; font-size: 11px; }
+    .j-group-hd { padding: 10px 11px; }
+    .j-group-body { padding: 8px 8px 9px 8px; }
+  }
+
 </style>
 </head>
 <body>
@@ -588,7 +641,7 @@
     <img src="/static/logo.png" alt="롱롱이 vs 나" class="brand-logo" />
     <div style="display:flex; align-items:center; gap:7px;">
       <h1>롱롱이 vs 나</h1>
-      <span class="brand-badge">v16.2</span>
+      <span class="brand-badge">v16.3</span>
     </div>
   </div>
   <div class="top-actions">
@@ -743,7 +796,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="chartCard">
       <div class="card-hd">
         <div>
           <div class="card-title" id="chartStockTitle">종목을 선택해 주세요</div>
@@ -762,7 +815,12 @@
         </div>
       </div>
 
-      <div class="chart-controls">
+      <div class="chart-util-bar">
+        <button class="util-toggle-btn" id="btnToggleChartCtrls" onclick="toggleChartControls()">🎛️ 지표 설정 ▾</button>
+        <button class="util-toggle-btn" id="btnToggleRecent5" onclick="toggleRecent5Bar()" style="display:none;">📅 5영업일 검증 ▾</button>
+      </div>
+
+      <div class="chart-controls collapsible-box" id="chartControlsBox">
         <div class="chk-group">
           <label><input type="checkbox" id="ovIchi" checked onchange="drawChartOverlays()" /> ☁️ 구름대</label>
           <label><input type="checkbox" id="ovSqueezeZone" checked onchange="drawChartOverlays()" /> 🟧 스퀴즈구간</label>
@@ -785,7 +843,7 @@
       <div class="ohlc-bar" id="ohlcBar">
         <span class="muted">차트 위 캔들에 마우스를 올리면 정확한 시가·고가·저가·종가·등락률이 표시됩니다.</span>
       </div>
-      <div class="recent5-bar" id="recent5Bar" style="display:none;"></div>
+      <div class="recent5-bar collapsible-box" id="recent5Bar"></div>
 
       <div class="chart-legend">
         <span><i class="leg-dot" style="background:rgba(239,68,68,0.28);border:1px solid #ef4444;"></i>양운(빨강)</span>
@@ -909,12 +967,13 @@
     <div class="card-hd">
       <div>
         <div class="card-title">매매 기록 및 롱롱이 판단 일지</div>
-        <div class="subtext">항목을 클릭하면 판단 근거와 주의할 점이 아래로 펼쳐집니다. (⏳ 매수대기 예약은 맨 뒤 배치)</div>
+        <div class="subtext">그룹(매매 / 예약대기)을 눌러 펼쳐보고, 각 종목을 누르면 상세 판단 근거가 열립니다.</div>
       </div>
-      <div style="display:flex; gap:5px;">
+      <div style="display:flex; gap:5px; flex-wrap:wrap;">
         <button class="btn btn-sm btn-primary" onclick="loadTrades('all', this)">전체</button>
-        <button class="btn btn-sm" onclick="loadTrades('longlong', this)">롱롱이 일지</button>
-        <button class="btn btn-sm" onclick="loadTrades('user', this)">내 매매기록</button>
+        <button class="btn btn-sm" onclick="loadTrades('longlong', this)">롱롱이</button>
+        <button class="btn btn-sm" onclick="loadTrades('user', this)">나</button>
+        <button class="btn btn-sm" id="btnToggleAllJGroups" onclick="toggleAllJournalGroups()">모두 펼치기</button>
       </div>
     </div>
     <div id="journalList" class="journal-grid"></div>
@@ -1854,10 +1913,50 @@ function openStockInScanner(code) {
   selectStock(code);
 }
 
+function _collapseMobileListsAndScrollToChart() {
+  if (window.innerWidth > 768) return;
+  const top8Body = document.getElementById('top8AccBody');
+  const top8Txt = document.getElementById('top8ToggleText');
+  if (top8Body) top8Body.classList.remove('open');
+  if (top8Txt) top8Txt.textContent = '펼쳐보기 ▾';
+
+  const sl = document.querySelector('.scanner-list');
+  const fb = document.getElementById('btnMobScanFold');
+  if (sl) sl.style.display = 'none';
+  if (fb) fb.textContent = '목록 펼치기 ▾';
+
+  setTimeout(() => {
+    document.getElementById('chartCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 40);
+}
+
+function toggleChartControls() {
+  const box = document.getElementById('chartControlsBox');
+  const btn = document.getElementById('btnToggleChartCtrls');
+  if (!box) return;
+  const isOpen = box.classList.toggle('open');
+  if (btn) {
+    btn.classList.toggle('active', isOpen);
+    btn.textContent = isOpen ? '🎛️ 지표 설정 ▴' : '🎛️ 지표 설정 ▾';
+  }
+}
+
+function toggleRecent5Bar() {
+  const box = document.getElementById('recent5Bar');
+  const btn = document.getElementById('btnToggleRecent5');
+  if (!box) return;
+  const isOpen = box.classList.toggle('open');
+  if (btn) {
+    btn.classList.toggle('active', isOpen);
+    btn.textContent = isOpen ? '📅 5영업일 검증 ▴' : '📅 5영업일 검증 ▾';
+  }
+}
+
 async function selectStock(code) {
   SELECTED_CODE = code;
   renderScannerTable();
   document.getElementById('chartStockTitle').textContent = '차트 · 점수 산출 근거 · 수급 불러오는 중...';
+  _collapseMobileListsAndScrollToChart();
   try {
     const res = await fetch(`/api/chart/${code}?tf=${CURRENT_TF}`);
     const data = await res.json();
@@ -1868,13 +1967,7 @@ async function selectStock(code) {
       toast('이 종목의 실시간 240분봉 응답이 지연되어 일봉으로 임시 표시합니다.');
     }
     renderSelectedStock(data);
-    if (window.innerWidth <= 768) {
-      const sl = document.querySelector('.scanner-list');
-      const fb = document.getElementById('btnMobScanFold');
-      if (sl) sl.style.display = 'none';
-      if (fb) fb.textContent = '목록 펼치기 ▾';
-      document.getElementById('chartStockTitle')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    _collapseMobileListsAndScrollToChart();
   } catch (e) {
     toast('차트 로드 오류: ' + e.message, true);
   }
@@ -1939,8 +2032,9 @@ function renderSelectedStock(data) {
 
   // Recent 5 trading days transparent verification bar
   const r5Bar = document.getElementById('recent5Bar');
+  const r5Btn = document.getElementById('btnToggleRecent5');
   if (an.recent_5d && an.recent_5d.length) {
-    r5Bar.style.display = 'flex';
+    if (r5Btn) r5Btn.style.display = 'inline-flex';
     r5Bar.innerHTML = `<strong style="font-size:11px;">최근 5영업일 검증:</strong>` + an.recent_5d.map(d => {
       const cCls = pctClass(d.chg_prev_pct);
       const tCol = d.candle_type === '양봉' ? '#dc2626' : (d.candle_type === '음봉' ? '#2563eb' : '#64748b');
@@ -1951,7 +2045,9 @@ function renderSelectedStock(data) {
       </span>`;
     }).join('');
   } else {
-    r5Bar.style.display = 'none';
+    if (r5Btn) { r5Btn.style.display = 'none'; r5Btn.classList.remove('active'); r5Btn.textContent = '📅 5영업일 검증 ▾'; }
+    r5Bar.classList.remove('open');
+    r5Bar.innerHTML = '';
   }
 
   // v7.0 MTF Weekly <-> Daily Linked Banner
@@ -2213,12 +2309,13 @@ function drawTVChart(chart) {
     renderDmiHeader(lastC);
   }
 
+  const isMobChart = window.innerWidth <= 768;
   TV_CHART = LightweightCharts.createChart(container, {
-    width: container.clientWidth, height: window.innerWidth <= 768 ? 295 : 375,
-    layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: 11 },
+    width: container.clientWidth, height: isMobChart ? 295 : 375,
+    layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: isMobChart ? 9.5 : 11 },
     grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-    rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: 64 },
-    timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: 10 },
+    rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64 },
+    timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: isMobChart ? 6 : 10 },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
   });
 
@@ -2248,11 +2345,11 @@ function drawTVChart(chart) {
   // ★ v14.0 Synced DMI (+DI / -DI / ADX) Sub-Chart
   if (dmiContainer) {
     TV_DMI_CHART = LightweightCharts.createChart(dmiContainer, {
-      width: dmiContainer.clientWidth || container.clientWidth, height: window.innerWidth <= 768 ? 115 : 135,
-      layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: 10.5 },
+      width: dmiContainer.clientWidth || container.clientWidth, height: isMobChart ? 110 : 135,
+      layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: isMobChart ? 9.5 : 10.5 },
       grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-      rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: 64, scaleMargins: { top: 0.12, bottom: 0.12 } },
-      timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: 10 },
+      rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: isMobChart ? 6 : 10 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     });
 
@@ -2351,17 +2448,24 @@ function drawChartOverlays() {
     BOTTOM_PRICE_LINES.forEach(pl => { try { TV_CANDLE.removePriceLine(pl); } catch(e){} });
     BOTTOM_PRICE_LINES = [];
     if (showBotLines && an) {
+      const isMobPl = window.innerWidth <= 768;
       if (an.target_price > 0) {
         BOTTOM_PRICE_LINES.push(TV_CANDLE.createPriceLine({
-          price: an.target_price, color: '#dc2626', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: `🎯1차목표 (+${an.target_pct}%)`,
+          price: an.target_price,
+          color: isMobPl ? 'rgba(220, 38, 38, 0.72)' : '#dc2626',
+          lineWidth: 1, lineStyle: 2,
+          axisLabelVisible: true,
+          title: isMobPl ? `목표+${an.target_pct}%` : `🎯1차목표 (+${an.target_pct}%)`,
         }));
       }
       if (an.bottom_forecast && an.bottom_forecast.primary_support?.price > 0) {
         const p1 = an.bottom_forecast.primary_support;
         BOTTOM_PRICE_LINES.push(TV_CANDLE.createPriceLine({
-          price: p1.price, color: '#059669', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: `💎1차바닥 (${p1.label})`,
+          price: p1.price,
+          color: isMobPl ? 'rgba(5, 150, 105, 0.72)' : '#059669',
+          lineWidth: 1, lineStyle: 2,
+          axisLabelVisible: true,
+          title: isMobPl ? '바닥' : `💎1차바닥 (${p1.label})`,
         }));
       }
     }
@@ -2608,35 +2712,72 @@ function _buildSingleJournalCard(t) {
   </div>`;
 }
 
+function toggleJournalGroup(hdEl) {
+  const grp = hdEl?.closest('.j-group');
+  if (!grp) return;
+  const isOpen = grp.classList.toggle('open');
+  const chev = grp.querySelector('.j-grp-chev');
+  if (chev) chev.textContent = isOpen ? '접기 ▴' : '펼치기 ▾';
+}
+
+function toggleAllJournalGroups() {
+  const grps = Array.from(document.querySelectorAll('#journalList .j-group'));
+  if (!grps.length) return;
+  const anyClosed = grps.some(g => !g.classList.contains('open'));
+  grps.forEach(g => {
+    g.classList.toggle('open', anyClosed);
+    const chev = g.querySelector('.j-grp-chev');
+    if (chev) chev.textContent = anyClosed ? '접기 ▴' : '펼치기 ▾';
+  });
+  const btn = document.getElementById('btnToggleAllJGroups');
+  if (btn) btn.textContent = anyClosed ? '모두 접기' : '모두 펼치기';
+}
+
+function _buildJournalGroupHtml(title, icon, items, grpCls, badgeCls) {
+  const names = [];
+  for (const it of items) {
+    if (it.stock_name && !names.includes(it.stock_name)) names.push(it.stock_name);
+    if (names.length >= 2) break;
+  }
+  const preview = names.length ? names.join(', ') + (items.length > names.length ? ' 외' : '') : '';
+  return `<div class="j-group ${grpCls}">
+    <div class="j-group-hd" onclick="toggleJournalGroup(this)">
+      <div class="j-group-left">
+        <span class="j-group-title">${icon} ${title}</span>
+        <span class="badge ${badgeCls}">${items.length}건</span>
+        ${preview ? `<span class="j-group-preview">${preview}</span>` : ''}
+      </div>
+      <span class="mb-chev j-grp-chev">펼치기 ▾</span>
+    </div>
+    <div class="j-group-body">
+      ${items.map(t => _buildSingleJournalCard(t)).join('')}
+    </div>
+  </div>`;
+}
+
 function renderJournalCards(trades, targetId, maxCount=100) {
   const box = document.getElementById(targetId);
   if (!box) return;
-  const raw = trades || [];
+  const raw = (trades || []).slice(0, maxCount);
   if (raw.length === 0) {
     box.innerHTML = '<div class="muted" style="padding:12px;">아직 기록된 매매·대기·관망 일지가 없습니다.</div>';
     return;
   }
 
-  const executed = raw.filter(t => t.side !== 'WAIT_BUY');
-  const waiting = raw.filter(t => t.side === 'WAIT_BUY');
+  const llExec = raw.filter(t => t.player === 'longlong' && t.side !== 'WAIT_BUY');
+  const llWait = raw.filter(t => t.player === 'longlong' && t.side === 'WAIT_BUY');
+  const usrExec = raw.filter(t => t.player === 'user' && t.side !== 'WAIT_BUY');
+  const usrWait = raw.filter(t => t.player === 'user' && t.side === 'WAIT_BUY');
 
-  let htmlOut = '';
-  const execSlice = executed.slice(0, maxCount);
-  const waitSlice = waiting.slice(0, maxCount);
+  const blocks = [];
+  if (usrExec.length > 0) blocks.push(_buildJournalGroupHtml('내 매매', '👤', usrExec, 'usr-grp', 'b-sig'));
+  if (usrWait.length > 0) blocks.push(_buildJournalGroupHtml('내 예약대기', '⏳', usrWait, 'wait-grp', 'b-wait'));
+  if (llExec.length > 0) blocks.push(_buildJournalGroupHtml('롱롱이 매매', '🤖', llExec, 'll-grp', 'b-dmi'));
+  if (llWait.length > 0) blocks.push(_buildJournalGroupHtml('롱롱이 예약대기', '⏳', llWait, 'wait-grp', 'b-wait'));
 
-  if (execSlice.length > 0) {
-    htmlOut += `<div class="journal-section-hd"><span>📋 체결된 매매 & 관망 일지 (${execSlice.length}건)</span><span class="subtext">항목 클릭 시 판단 근거 펼침</span></div>`;
-    htmlOut += execSlice.map(t => _buildSingleJournalCard(t)).join('');
-  } else {
-    htmlOut += '<div class="muted" style="padding:10px 4px;">아직 체결된 매매 기록이 없습니다.</div>';
-  }
-
-  if (waitSlice.length > 0) {
-    htmlOut += `<div class="journal-section-hd wait-hd"><span>⏳ 지정가 매수대기 예약 내역 (${waitSlice.length}건)</span><span class="subtext">클릭 시 대기 사유 펼침</span></div>`;
-    htmlOut += waitSlice.map(t => _buildSingleJournalCard(t)).join('');
-  }
-
-  box.innerHTML = htmlOut;
+  box.innerHTML = blocks.join('');
+  const allBtn = document.getElementById('btnToggleAllJGroups');
+  if (allBtn) allBtn.textContent = '모두 펼치기';
 }
 async function loadTrades(filter='all', btn=null) {
   if (btn) {

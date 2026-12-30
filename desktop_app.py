@@ -13,7 +13,7 @@ import urllib.request
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
 PORT = 5055
-APP_VERSION = "16.2"
+APP_VERSION = "16.3"
 APP_URL = f"http://127.0.0.1:{PORT}"
 APP_TITLE = f"롱롱이 vs 나 · 한국주식 가상투자 대결 v{APP_VERSION}"
 

@@ -11,7 +11,7 @@ import indicators as ind
 import longlong
 import cloud_sync
 
-APP_VERSION = "16.2"
+APP_VERSION = "16.3"
 
 
 def _get_resource_dir():
