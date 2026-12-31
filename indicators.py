@@ -258,6 +258,7 @@ SIGNAL_META = {
     "INV_HNS":             {"label": "역헤드앤숄더 (주봉/일봉)",       "short": "🏆역헤드앤숄더",     "win_rate": "80~90%", "pat_pts": 16, "rarity_rank": 96, "cat": "패턴",       "imminent": True},
     "HIGH_TIGHT_FLAG":     {"label": "High Tight Flag",               "short": "🏆HTF돌파",          "win_rate": "80~90%", "pat_pts": 16, "rarity_rank": 95, "cat": "패턴",       "imminent": True},
     "DOUBLE_BOTTOM":       {"label": "이중바닥 + 언더컷",             "short": "💎이중바닥언더컷",   "win_rate": "80~90%", "pat_pts": 15, "rarity_rank": 93, "cat": "패턴",       "imminent": True},
+    "BOTTOM_DIV":          {"label": "최근 강세 다이버전스 바닥",      "short": "💎바닥다이버전스",   "win_rate": "68~76%", "pat_pts": 13, "rarity_rank": 74, "cat": "바닥반전",   "imminent": True},
     "MA120_200_DOUBLE_UP": {"label": "일봉 120·200선 이중상승돌파",    "short": "🔥120·200이중돌파",  "win_rate": "75~88%", "pat_pts": 15, "rarity_rank": 91, "cat": "장기이평돌파", "imminent": True},
     "W200_SUPPORT":        {"label": "200주 이동평균선 지지",          "short": "🛡️200주선지지",     "win_rate": "70~85%", "pat_pts": 14, "rarity_rank": 89, "cat": "장기지지",   "imminent": True},
     "RSI2_PULLBACK":       {"label": "200일선 위 RSI(2) 과매도",       "short": "⚡RSI(2)과매도",     "win_rate": "75~85%", "pat_pts": 13, "rarity_rank": 86, "cat": "평균회귀",   "imminent": True},
@@ -1213,7 +1214,7 @@ def analyze_weekly_structure(wdf):
             "is_squeeze_or_base": False, "w_sq_on": False, "w_sq_run": 0, "w_sq_fired": False,
             "w_sq_mom_up": False, "w_base_ok": False, "w_range_16w": 0.0, "w_box_hi": 0.0, "w_box_lo": 0.0,
             "w_above_cloud": False, "w_cloud_peek": False, "w_in_cloud": False, "w_cloud_breakout": False,
-            "w_cloud_status": "계산 대기", "w_pdi": 0.0, "w_mdi": 0.0, "w_adx": 0.0, "w_dmi_bull": False,
+            "w_cloud_status": "계산 대기", "w_pdi": 0.0, "w_mdi": 0.0, "w_adx": 0.0, "w_dmi_bull": False, "w_dmi_gc_imminent": False,
             "w_rsi14": 50.0, "wma20": 0.0, "wma60": 0.0, "wma120": 0.0, "wma200": 0.0,
             "w_damage_severity": "none", "w_damage_pen": 0, "w_damage_reasons": [], "w_atr": 0.0,
         }
@@ -1235,7 +1236,15 @@ def analyze_weekly_structure(wdf):
     v_w200 = _safe_float(wma200.iloc[-1], 0.0)
 
     w_bb_up, w_bb_dn, w_kc_up, w_kc_dn, w_sq_on_s, w_sq_mom_s = calc_ttm_squeeze(wdf)
-    w_sq_vals = w_sq_on_s.values
+    w_sq_vals = w_sq_on_s.values.copy()
+    # v16.5 Long-Squeeze 1-bar micro-blip bridge (prevents 10w+ squeezes from resetting on a 1% band touch)
+    w_bbu_a, w_bbd_a = w_bb_up.values, w_bb_dn.values
+    w_kcu_a, w_kcd_a = w_kc_up.values, w_kc_dn.values
+    for k in range(1, n_w - 1):
+        if (not w_sq_vals[k]) and w_sq_vals[k - 1] and w_sq_vals[k + 1]:
+            if pd.notna(w_bbu_a[k]) and pd.notna(w_kcu_a[k]) and w_bbu_a[k] <= w_kcu_a[k] * 1.025 and w_bbd_a[k] >= w_kcd_a[k] * 0.975:
+                w_sq_vals[k] = True
+
     w_sq_on = bool(w_sq_vals[-1])
     w_sq_run = 0
     if w_sq_on:
@@ -1245,7 +1254,7 @@ def analyze_weekly_structure(wdf):
             else:
                 break
     else:
-        for back in (1, 2):
+        for back in (1, 2, 3):
             if n_w > back and w_sq_vals[-1 - back]:
                 cnt = 0
                 for k in range(n_w - 1 - back, -1, -1):
@@ -1259,9 +1268,14 @@ def analyze_weekly_structure(wdf):
     w_mom_now = _safe_float(w_sq_mom_s.iloc[-1], 0.0)
     w_mom_prev = _safe_float(w_sq_mom_s.iloc[-2], 0.0) if n_w >= 2 else 0.0
     w_sq_mom_up = bool(w_mom_now > w_mom_prev)
+    w_recent_hi = _safe_float(wdf["close"].iloc[-min(8, n_w):-1].max(), cur_wc) if n_w >= 3 else cur_wc
+    w_bb_u_last = _safe_float(w_bb_up.iloc[-1], cur_wc * 1.1)
+    w_kc_u_last = _safe_float(w_kc_up.iloc[-1], cur_wc * 1.1)
     w_sq_fired = bool(
-        (not w_sq_on) and w_sq_run >= 3 and w_mom_now > 0 and w_mom_now > w_mom_prev
-        and cur_wc > prev_wc and cur_wc >= _safe_float(w_kc_up.iloc[-1], cur_wc * 1.1) * 0.985
+        (not w_sq_on) and w_sq_run >= 3 and (w_sq_mom_up or w_mom_now > 0)
+        and (w_mom_now > 0 or (v_w20 > 0 and cur_wc > v_w20))
+        and cur_wc > prev_wc and (cur_wc >= cur_wo or (cur_wc / max(prev_wc, 1) - 1.0) >= 0.025)
+        and (cur_wc >= w_kc_u_last * 0.98 or _safe_float(wdf["high"].iloc[-1]) >= w_bb_u_last * 0.975 or cur_wc >= w_recent_hi * 1.01)
     )
 
     # Weekly Ichimoku Cloud — v9.0 distinguishes firm settlement vs weak "빼꼼" peek!
@@ -1293,7 +1307,18 @@ def analyze_weekly_structure(wdf):
 
     wpdi_s, wmdi_s, wadx_s = calc_dmi(wdf, 14)
     w_pdi, w_mdi, w_adx = _safe_float(wpdi_s.iloc[-1], 0.0), _safe_float(wmdi_s.iloc[-1], 0.0), _safe_float(wadx_s.iloc[-1], 0.0)
+    w_pdi_prev = _safe_float(wpdi_s.iloc[-2], w_pdi) if n_w >= 2 else w_pdi
+    w_mdi_prev = _safe_float(wmdi_s.iloc[-2], w_mdi) if n_w >= 2 else w_mdi
+    w_pdi_3 = _safe_float(wpdi_s.iloc[-3], w_pdi_prev) if n_w >= 3 else w_pdi_prev
+    w_mdi_3 = _safe_float(wmdi_s.iloc[-3], w_mdi_prev) if n_w >= 3 else w_mdi_prev
     w_dmi_bull = bool(w_pdi > w_mdi)
+    w_dmi_gc_imminent = bool(
+        (not w_dmi_bull)
+        and (w_mdi > 0)
+        and ((w_mdi - w_pdi) <= 6.0 or (w_pdi >= w_mdi * 0.78))
+        and (w_pdi > w_pdi_prev or w_pdi > w_pdi_3 + 0.6)
+        and ((w_mdi - w_pdi) < (w_mdi_3 - w_pdi_3) - 0.4)
+    )
     w_rsi14 = _safe_float(calc_rsi(wclose, 14).iloc[-1], 50.0)
     w_atr = _safe_float(calc_atr(wdf, 14).iloc[-1], cur_wc * 0.05)
 
@@ -1401,8 +1426,9 @@ def analyze_weekly_structure(wdf):
 
     return {
         "regime": regime, "regime_label": regime_label, "is_healthy": is_healthy,
-        "is_squeeze_or_base": bool(regime == "SQUEEZE_BASE"),
+        "is_squeeze_or_base": bool(regime == "SQUEEZE_BASE" or (w_sq_on and w_sq_run >= 3) or w_sq_fired),
         "w_sq_on": w_sq_on, "w_sq_run": int(w_sq_run), "w_sq_fired": w_sq_fired, "w_sq_mom_up": w_sq_mom_up,
+        "w_dmi_gc_imminent": w_dmi_gc_imminent,
         "w_base_ok": w_base_ok, "w_range_16w": round(w_range_16w, 1),
         "w_box_hi": _round_krx_tick(w_box_hi), "w_box_lo": _round_krx_tick(w_box_lo),
         "w_above_cloud": w_above_cloud, "w_cloud_peek": w_cloud_peek, "w_in_cloud": w_in_cloud,
@@ -1859,8 +1885,13 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
     # 주봉 신호 (일봉 구름 하단 이탈 + 240분 훼손 상태에서는 허위 '주봉 구름 돌파' 억제!)
     if weekly_ctx["w_sq_fired"]:
         add_sig("WEEKLY_SQUEEZE", f"🚀 주봉 {weekly_ctx['w_sq_run']}주 스퀴즈 응축 후 상방 돌파", short_override=f"🚀주봉스퀴즈돌파({weekly_ctx['w_sq_run']}주)", imminent_override=True, pts_override=16, rarity_override=88)
-    elif weekly_ctx["w_sq_on"] and weekly_ctx["w_sq_run"] >= 3 and weekly_ctx["w_damage_severity"] not in ("critical", "high"):
-        add_sig("WEEKLY_SQUEEZE", f"🟧 주봉 {weekly_ctx['w_sq_run']}주 연속 TTM 스퀴즈 응축", short_override=f"🟧주봉스퀴즈({weekly_ctx['w_sq_run']}주)", imminent_override=True, pts_override=12 if weekly_ctx["w_sq_mom_up"] else 10, rarity_override=67)
+    elif weekly_ctx["w_sq_on"] and weekly_ctx["w_sq_run"] >= 3:
+        is_long_sq = weekly_ctx["w_sq_run"] >= 8
+        wsq_short = f"🟧주봉롱스퀴즈({weekly_ctx['w_sq_run']}주)" if is_long_sq else f"🟧주봉스퀴즈({weekly_ctx['w_sq_run']}주)"
+        wsq_pts = 14 if (is_long_sq and (weekly_ctx["w_sq_mom_up"] or weekly_ctx.get("w_dmi_gc_imminent"))) else (13 if is_long_sq else (12 if weekly_ctx["w_sq_mom_up"] else 10))
+        wsq_rar = 78 if is_long_sq else 67
+        dmi_hint = " · 주봉DMI골든임박" if weekly_ctx.get("w_dmi_gc_imminent") else ""
+        add_sig("WEEKLY_SQUEEZE", f"🟧 주봉 {weekly_ctx['w_sq_run']}주 연속 TTM 스퀴즈 응축{dmi_hint}", short_override=wsq_short, imminent_override=True, pts_override=wsq_pts, rarity_override=wsq_rar)
 
     if weekly_ctx["w_cloud_breakout"] and weekly_ctx["w_damage_severity"] not in ("critical", "high") and daily_health["cloud_state"] != "below" and m240_ctx["severity"] != "breakdown":
         add_sig("WEEKLY_CLOUD", f"{weekly_ctx['w_cloud_status']} — 주봉 구름 안착 돌파")
@@ -1894,21 +1925,29 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
     vol20_val = _safe_float(vol.iloc[-20:].mean(), 1.0)
     cur_sq_mom = _safe_float(sq_mom.iloc[-1])
     prev_sq_mom = _safe_float(sq_mom.iloc[-2]) if len(sq_mom) >= 2 else 0.0
-    recent_sq_cnt = int(squeeze_on.iloc[-12:-1].sum()) if len(squeeze_on) >= 14 else 0
-    fired_now = (not bool(squeeze_on.iloc[-1])) and bool(squeeze_on.iloc[-2] or squeeze_on.iloc[-3])
-    if recent_sq_cnt >= 4 and (cur_close > ma120_val or weekly_ctx["is_healthy"]) and cur_sq_mom > 0 and cur_sq_mom > prev_sq_mom and cur_pdi >= cur_mdi:
-        sq_box_hi = _safe_float(high.iloc[-12:-1].max())
+    recent_sq_cnt = int(squeeze_on.iloc[-16:-1].sum()) if len(squeeze_on) >= 18 else (int(squeeze_on.iloc[-12:-1].sum()) if len(squeeze_on) >= 14 else 0)
+    fired_now = (not bool(squeeze_on.iloc[-1])) and bool(squeeze_on.iloc[-2] or squeeze_on.iloc[-3] or (len(squeeze_on) >= 4 and squeeze_on.iloc[-4]))
+    prev_pdi_val = _safe_float(pdi_s.iloc[-2], cur_pdi) if len(pdi_s) >= 2 else cur_pdi
+    dmi_sq_ok = bool((cur_pdi >= cur_mdi * 0.88) or (cur_pdi > prev_pdi_val + 0.5 and cur_pdi >= cur_mdi * 0.78))
+    if recent_sq_cnt >= 4 and (not daily_health["is_falling"]) and double_ma_info["state"] != "down" and (cur_sq_mom > prev_sq_mom or cur_sq_mom > 0) and dmi_sq_ok:
+        sq_box_hi = _safe_float(high.iloc[-10:-1].max())
+        sq_close_hi = _safe_float(close.iloc[-10:-1].max())
         bb_u_now, kc_u_now = _safe_float(bb_up.iloc[-1], cur_close * 1.1), _safe_float(kc_up.iloc[-1], cur_close * 1.1)
-        bullish_break_bar = (cur_close > prev_close) and (cur_close > cur_open or change_pct >= 2.0)
+        bullish_break_bar = (cur_close > prev_close) and (cur_close >= cur_open or change_pct >= 2.0)
         is_real_breakout = (
-            fired_now and bullish_break_bar
-            and (cur_close >= sq_box_hi * 0.995 or cur_high >= bb_u_now * 0.985 or cur_close >= kc_u_now * 0.995)
-            and (_safe_float(vol.iloc[-1]) >= vol20_val * 1.15 or obv_rising)
+            fired_now and bullish_break_bar and (cur_sq_mom > 0 or cur_close > _safe_float(ma20.iloc[-1]))
+            and (cur_close >= sq_close_hi * 0.995 or cur_high >= bb_u_now * 0.985 or cur_close >= kc_u_now * 0.992)
+            and (_safe_float(vol.iloc[-1]) >= vol20_val * 1.10 or obv_rising)
+        )
+        near_breakout_live = (
+            bool(squeeze_on.iloc[-1])
+            and (cur_close >= _safe_float(ma20.iloc[-1]) * 0.995)
+            and (obv_rising or cur_high >= bb_u_now * 0.98 or cur_close >= sq_close_hi * 0.985)
         )
         if is_real_breakout:
-            add_sig("TTM_SQUEEZE", f"🚀 일봉 {recent_sq_cnt}봉 응축 후 상단 밴드/박스 돌파 (+DI>{cur_mdi:.0f})", short_override="🚀스퀴즈돌파", imminent_override=True, pts_override=15)
-        elif bool(squeeze_on.iloc[-1]) and cur_close >= _safe_float(ma20.iloc[-1]) and obv_rising:
-            add_sig("TTM_SQUEEZE", f"🟧 일봉 {recent_sq_cnt}봉 응축 중 (LinReg 모멘텀↑ · OBV 매집)", short_override=f"🟧스퀴즈({recent_sq_cnt}봉)", imminent_override=True, pts_override=10, rarity_override=55)
+            add_sig("TTM_SQUEEZE", f"🚀 일봉 {recent_sq_cnt}봉 응축 후 상단 밴드/박스 돌파 (+DI {cur_pdi:.0f}/-DI {cur_mdi:.0f})", short_override="🚀스퀴즈돌파", imminent_override=True, pts_override=15)
+        elif near_breakout_live:
+            add_sig("TTM_SQUEEZE", f"🟧 일봉 {recent_sq_cnt}봉 응축·돌파 임박 (모멘텀↑ · 상단 근접)", short_override=f"🟧스퀴즈({recent_sq_cnt}봉)", imminent_override=True, pts_override=12 if cur_high >= bb_u_now * 0.98 else 10, rarity_override=60)
 
     # 일봉 일목 구름대 돌파 후 안착
     if not np.isnan(span_a.iloc[-1]) and not np.isnan(span_b.iloc[-1]):
@@ -2083,13 +2122,18 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         investor_flow=investor_flow,
     )
 
+    # v16.5: 최근 강세 다이버전스 바닥 포착 시 정식 신호로 등록 (점수 누락 방지)
+    div_chk = next((c for c in (bottom_forecast.get("checklist") or []) if "다이버전스" in str(c.get("name") or "")), None)
+    if div_chk and div_chk.get("ok") and not daily_health["is_falling"]:
+        add_sig("BOTTOM_DIV", f"최근 강세 다이버전스 바닥 확인 ({div_chk.get('detail', '')})")
+
     # ---------------------------------------------------------
     # v15.0 실전 스윙 100점 배점 (저PBR 편향 완전 제거 · 주도력/즉발돌파/거래활력 중심 · 고평가급등 방어)
     # ---------------------------------------------------------
     is_coiling_setup = bool(weekly_ctx.get("w_sq_on") or any(s["key"] in ("VCP", "TTM_SQUEEZE", "WEEKLY_SQUEEZE") for s in signals))
     liquidity_info = analyze_liquidity(df, revenue_eok, is_coiling=is_coiling_setup)
 
-    deep_bottom_keys = {"W200_SUPPORT", "WRSI_OVERSOLD", "DOUBLE_BOTTOM", "INV_HNS", "WMACD_DEEP_GC"}
+    deep_bottom_keys = {"W200_SUPPORT", "WRSI_OVERSOLD", "DOUBLE_BOTTOM", "INV_HNS", "WMACD_DEEP_GC", "BOTTOM_DIV"}
     has_deep_bottom = bool({s["key"] for s in signals} & deep_bottom_keys) or bottom_forecast["bottom_score"] >= 55
 
     is_bottom_value_play = bool(
@@ -2139,8 +2183,18 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         p1_tags.append("주봉중립")
     else:
         if has_active_rebound_breakout:
-            p1_score += 8 if (is_coiling_setup and imm_cnt >= 1) else 7
-            p1_tags.append("주봉약세·스퀴즈돌파" if is_coiling_setup else "주봉약세·단기돌파")
+            if weekly_ctx.get("w_sq_on") and weekly_ctx.get("w_sq_run", 0) >= 8:
+                p1_score += 10
+                p1_tags.append(f"주봉롱스퀴즈({weekly_ctx['w_sq_run']}주)")
+            elif is_coiling_setup and imm_cnt >= 1:
+                p1_score += 9
+                p1_tags.append("주봉약세·스퀴즈돌파")
+            else:
+                p1_score += 7
+                p1_tags.append("주봉약세·단기돌파")
+            if weekly_ctx.get("w_dmi_gc_imminent"):
+                p1_score += 2
+                p1_tags.append("주봉DMI골든임박")
         else:
             p1_score += 2 if weekly_ctx["w_damage_severity"] == "moderate" else 0
             p1_tags.append("주봉훼손")
@@ -2343,8 +2397,11 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         cap_candidates.append((58, "외국인 실질 이탈·수급 악화"))
         block_reasons.append("외국인 실질 이탈")
     if liquidity_info["grade"] == "low" and not (catalyst_info["has_catalyst"] and liquidity_info["today_vol_ratio"] >= 1.8):
-        cap_candidates.append((60, f"저유동성({liquidity_info['avg_tv_20d_eok']:.0f}억)"))
-        block_reasons.append(f"저유동성({liquidity_info['avg_tv_20d_eok']:.0f}억)")
+        if is_coiling_setup or has_active_rebound_breakout:
+            block_reasons.append(f"저유동성({liquidity_info['avg_tv_20d_eok']:.0f}억 · 롱롱이 보수적 패스)")
+        else:
+            cap_candidates.append((60, f"저유동성({liquidity_info['avg_tv_20d_eok']:.0f}억)"))
+            block_reasons.append(f"저유동성({liquidity_info['avg_tv_20d_eok']:.0f}억)")
 
     cap_applied = None
     cap_reasons = []
@@ -2359,8 +2416,12 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         elif min_cap <= 58:
             cap_applied = min_cap
 
+    # ★ v16.5 핵심: 롱롱이 기초 필터(저유동성 <20억, 초저변동, 단기급등 등)에 걸려도
+    #    객관적 차트 점수를 35점으로 강제 삭감하지 않습니다! (롱롱이 매매금지 여부만 분리)
     if is_pump_blocked or is_ultra_safe_blocked:
-        score = max(10, min(score, 35))
+        for ff in filter_flags:
+            if ff not in block_reasons:
+                block_reasons.insert(0, ff)
 
     grade = "S" if score >= 80 else ("A" if score >= 70 else ("B" if score >= 55 else ("C" if score >= 40 else "D")))
     allow_buy = bool(len(block_reasons) == 0 and not is_pump_blocked and not is_ultra_safe_blocked)
@@ -2371,8 +2432,10 @@ def analyze_stock(code, name, sector, revenue_eok, df, investor_flow=None, kospi
         gate_mode, gate_status = "pullback_watch", "🔄 주봉긍정 · 일봉 눌림조정 (지지선 대기)"
     elif allow_buy:
         gate_mode, gate_status = "trend", "✅ 5대 영역 검증 통과 (매수 가능)"
-    elif weekly_only_skip and len(block_reasons) == 1 and not is_pump_blocked and not is_ultra_safe_blocked:
-        gate_mode, gate_status = "longlong_skip", "🤖 롱롱이 보수적 패스 (주봉 훼손 · 차트 점수는 정상 반영)"
+    elif (is_pump_blocked or is_ultra_safe_blocked) and cap_applied is None:
+        gate_mode, gate_status = "longlong_skip", f"🤖 롱롱이 매매금지 ({filter_flags[0] if filter_flags else '기초필터'} · 차트 점수 정상 반영)"
+    elif (weekly_only_skip or is_coiling_setup) and cap_applied is None:
+        gate_mode, gate_status = "longlong_skip", f"🤖 롱롱이 보수적 패스 ({' · '.join(block_reasons[:2])} · 차트 점수 정상 반영)"
     else:
         gate_mode, gate_status = "blocked", f"⛔ 진입 보류 ({' · '.join(block_reasons[:2])})"
 
@@ -2817,10 +2880,18 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
     ma60_vis = ma60.reindex(vis_idx).values
     is_wm = timeframe in ("week", "month")
 
+    # v16.5 Long-Squeeze 1-bar micro-blip bridge for Weekly/Monthly charts
+    sq_eff = sq_vis.copy()
+    if is_wm:
+        for i in range(1, len(vis_idx) - 1):
+            if (not sq_eff[i]) and sq_eff[i - 1] and sq_eff[i + 1]:
+                if pd.notna(bb_up_vis[i]) and pd.notna(kc_up_vis[i]) and bb_up_vis[i] <= kc_up_vis[i] * 1.03 and bb_dn_vis[i] >= kc_dn_vis[i] * 0.97:
+                    sq_eff[i] = True
+
     min_sq_bars = 2 if timeframe == "month" else (3 if timeframe == "week" else 4)
     squeeze_spans, run_start = [], None
     for i in range(len(vis_idx)):
-        if sq_vis[i]:
+        if sq_eff[i]:
             if run_start is None:
                 run_start = i
         else:
@@ -2848,26 +2919,24 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
     for st, ed in squeeze_spans:
         span_len = ed - st + 1
-        # Use recent window inside squeeze box so a stray wick from 2 years ago never blocks a real monthly/weekly breakout!
-        recent_st = max(st, ed - (7 if is_wm else 14))
+        recent_st = max(st, ed - (6 if is_wm else 12))
         sq_box_hi = float(np.max(h_vis[recent_st:ed + 1]))
         sq_box_lo = float(np.min(l_vis[recent_st:ed + 1]))
         sq_close_hi = float(np.max(c_vis[recent_st:ed + 1]))
 
         if ed == len(vis_idx) - 1:
-            # Check if the CURRENT (in-progress) weekly/monthly bar is ALREADY breaking out upward while BB is barely inside KC!
+            # v16.5: Even if BB is still inside wide 20-bar KC on the latest month/week (e.g. Dec after long squeeze),
+            # if the latest candle cleanly breaks above the recent closing box & BB upper with positive/rising momentum -> fire 🚀스퀴즈돌파!
             c_cur, o_cur, h_cur = c_vis[ed], o_vis[ed], h_vis[ed]
             c_prv = c_vis[ed - 1] if ed > 0 else c_cur
             chg_cur = (c_cur - c_prv) / max(c_prv, 1) * 100.0
-            prev_box_hi = float(np.max(h_vis[recent_st:ed])) if ed > recent_st else sq_box_hi
+            prev_close_hi = float(np.max(c_vis[recent_st:ed])) if ed > recent_st else sq_close_hi
             bb_u_cur, kc_u_cur = bb_up_vis[ed], kc_up_vis[ed]
-            live_fire_up = (
-                is_wm and ed > 0
-                and mom_vis[ed] > 0 and mom_vis[ed] > mom_vis[ed - 1]
-                and c_cur > c_prv and (c_cur > o_cur or chg_cur >= 2.5)
-                and c_cur >= prev_box_hi * 0.99
-                and ((pd.notna(bb_u_cur) and h_cur >= bb_u_cur * 0.97) or (pd.notna(kc_u_cur) and c_cur >= kc_u_cur * 0.985))
-            )
+            mom_ok_cur = (ed > 0) and (mom_vis[ed] > 0 or mom_vis[ed] > mom_vis[ed - 1])
+            bull_cur = (c_cur > c_prv) and (c_cur > o_cur or chg_cur >= 2.5)
+            broke_recent_cur = (c_cur >= prev_close_hi * 1.005) and (chg_cur >= (4.0 if timeframe == "month" else 2.5))
+            pierced_bb_cur = (pd.notna(bb_u_cur) and c_cur >= bb_u_cur * 0.995) or (pd.notna(kc_u_cur) and c_cur >= kc_u_cur * 0.985)
+            live_fire_up = is_wm and ed > 0 and mom_ok_cur and bull_cur and (broke_recent_cur or (c_cur >= prev_close_hi * 0.99 and pierced_bb_cur))
             t_ed = fmt_t(vis_idx[ed])
             if live_fire_up:
                 squeeze_markers.append({"time": t_ed, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
@@ -2876,7 +2945,7 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
             marked_sq_times.add(t_ed)
             continue
 
-        max_rel_win = 4 if is_wm else 3
+        max_rel_win = 6 if timeframe == "month" else (5 if timeframe == "week" else 3)
         for rel_idx in range(ed + 1, min(ed + max_rel_win, len(vis_idx))):
             if rel_idx <= 0:
                 continue
@@ -2889,34 +2958,39 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
             is_live_last = (rel_idx == len(vis_idx) - 1)
 
             mom_up_rising = (mom_vis[rel_idx] > 0) and (mom_vis[rel_idx] > mom_vis[rel_idx - 1])
-            mom_turning_up = (mom_vis[rel_idx] > mom_vis[rel_idx - 1]) and (mom_vis[rel_idx] > 0 or (pd.notna(m20_r) and c_vis[rel_idx] > m20_r))
             bull_candle = (c_vis[rel_idx] > c_vis[rel_idx - 1]) and (c_vis[rel_idx] >= o_vis[rel_idx] or chg_r >= 2.0)
 
             if is_wm:
-                # Weekly/Monthly: allow clean breakout of recent squeeze close/high OR upper band expansion
-                pierced_upper = (
-                    (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.965)
-                    or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.98)
-                    or (pd.notna(bb_u) and pd.notna(kc_u) and bb_u >= kc_u and c_vis[rel_idx] > m20_r)
+                mom_rising_wm = (
+                    mom_vis[rel_idx] > 0
+                    or (mom_vis[rel_idx] > mom_vis[rel_idx - 1] and (
+                        (pd.notna(m20_r) and c_vis[rel_idx] >= m20_r * 0.98)
+                        or (chg_r >= 4.0 and c_vis[rel_idx] > o_vis[rel_idx])
+                    ))
                 )
-                broke_box_hi = (c_vis[rel_idx] >= sq_close_hi * 0.995) or (h_vis[rel_idx] >= sq_box_hi * 0.99)
-                dmi_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.85) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.5)
-                # In-progress month/week can have partial volume, so don't reject live bars on cumulative volume!
+                pierced_upper = (
+                    (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.955)
+                    or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.975)
+                    or (pd.notna(bb_u) and pd.notna(kc_u) and bb_u >= kc_u and c_vis[rel_idx] > o_vis[rel_idx])
+                )
+                broke_box_hi = (c_vis[rel_idx] >= sq_close_hi * 0.99) or (h_vis[rel_idx] >= sq_box_hi * 0.985)
+                dmi_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.72) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.3)
                 vol_or_obv_ok = (
                     is_live_last
-                    or (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 0.92)
+                    or (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 0.85)
                     or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
                     or chg_r >= 3.0
                 )
-                if mom_turning_up and bull_candle and (broke_box_hi or pierced_upper) and dmi_ok and vol_or_obv_ok:
+                if mom_rising_wm and bull_candle and (broke_box_hi or pierced_upper) and dmi_ok and vol_or_obv_ok:
                     squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
                     marked_sq_times.add(t_rel)
                     break
             else:
-                pierced_upper = (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.988) or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.995)
-                broke_box_hi = c_vis[rel_idx] >= sq_box_hi * 0.992
-                vol_or_obv_ok = (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 1.1) or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
-                if mom_up_rising and bull_candle and broke_box_hi and pierced_upper and vol_or_obv_ok and (pdi_vis[rel_idx] >= mdi_vis[rel_idx]):
+                pierced_upper = (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.985) or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.992)
+                broke_box_hi = c_vis[rel_idx] >= sq_close_hi * 0.995 or c_vis[rel_idx] >= sq_box_hi * 0.99
+                vol_or_obv_ok = (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 1.05) or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
+                dmi_d_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.90) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.5)
+                if mom_up_rising and bull_candle and (broke_box_hi or pierced_upper) and vol_or_obv_ok and dmi_d_ok:
                     squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
                     marked_sq_times.add(t_rel)
                     break
@@ -2929,7 +3003,6 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
                 squeeze_markers.append({"time": t_rel, "position": "aboveBar", "color": "#2563eb", "shape": "arrowDown", "text": f"📉하방이탈({span_len}{unit_lbl})"})
                 marked_sq_times.add(t_rel)
                 break
-
     # Double-Cross & Long-MA Breakdown Markers (Monthly uses 120·200 if available, else 60·120!)
     ma_breakdown_markers, double_cross_markers = [], []
     last_mb_idx, last_dc_up_idx, last_dc_dn_idx = -15, -20, -20

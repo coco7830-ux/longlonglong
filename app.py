@@ -11,7 +11,7 @@ import indicators as ind
 import longlong
 import cloud_sync
 
-APP_VERSION = "16.4"
+APP_VERSION = "16.5"
 
 
 def _get_resource_dir():
@@ -251,8 +251,8 @@ def _perform_full_scan_impl():
 
     results.sort(
         key=lambda x: (
-            not x["is_blocked"],
             x["score"],
+            not x["is_blocked"],
             x.get("max_rarity_rank", 0),
             x["imminent_count"],
             x["avg_tv_eok"],
@@ -557,7 +557,7 @@ def api_scan_finalize():
 
     results, sector_board = ind.apply_universe_cross_analysis(raw_results)
     results.sort(
-        key=lambda x: (not x["is_blocked"], x["score"], x.get("max_rarity_rank", 0), x["imminent_count"], x["avg_tv_eok"]),
+        key=lambda x: (x["score"], not x["is_blocked"], x.get("max_rarity_rank", 0), x["imminent_count"], x["avg_tv_eok"]),
         reverse=True,
     )
 

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="롱롱이vs나" />
 <meta name="theme-color" content="#ffffff" />
-<title>롱롱이 vs 나 v16.4</title>
+<title>롱롱이 vs 나 v16.5</title>
 <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
 <link rel="apple-touch-icon" href="/static/logo.png" />
@@ -696,7 +696,7 @@
     <img src="/static/logo.png" alt="롱롱이 vs 나" class="brand-logo" />
     <div style="display:flex; align-items:center; gap:7px;">
       <h1>롱롱이 vs 나</h1>
-      <span class="brand-badge">v16.4</span>
+      <span class="brand-badge">v16.5</span>
     </div>
   </div>
   <div class="top-actions">
@@ -849,7 +849,7 @@
           <input type="checkbox" id="onlyForeignBuy" onchange="renderScannerTable()" /> 외인순매수
         </label>
         <label style="font-size:11.5px; display:inline-flex; align-items:center; gap:3px; cursor:pointer;">
-          <input type="checkbox" id="hideBlocked" checked onchange="renderScannerTable()" /> 차단숨김
+          <input type="checkbox" id="hideBlocked" onchange="renderScannerTable()" /> 롱롱금지숨김
         </label>
       </div>
       <div class="scan-status-strip">
@@ -1369,8 +1369,11 @@ function setMinScoreAndRender(val) {
 }
 
 function renderSignalBadges(r, maxCount=3) {
-  if (r.is_blocked) return `<span class="badge b-blocked">${r.filter_flags[0] || '제외'}</span>`;
   let html = '';
+  if (r.is_blocked) {
+    const ff = (r.filter_flags && r.filter_flags[0]) ? r.filter_flags[0].replace(' 제외', '') : '기초필터';
+    html += `<span class="badge b-dmi" title="롱롱이 매매금지 사유: ${(r.filter_flags || []).join(' / ')} (차트 점수는 정상 반영)">🤖롱롱금지(${ff.split('(')[0]})</span>`;
+  }
 
   // 1) Real-time Risk / Bottom-Long tags (DMI dead-cross imminent, Liquidity, Active breakdown vs Bottom Long!)
   const m240 = r.m240_ctx;
@@ -1786,8 +1789,8 @@ function renderMarketBreadth(mb) {
 function renderDashTopSignals(results) {
   const tbody = document.getElementById('dashTopSignals');
   const mBox = document.getElementById('dashTopMobile');
-  let valid = results.filter(r => !r.is_blocked && r.score >= 65).slice(0, 8);
-  if (valid.length === 0) valid = results.filter(r => !r.is_blocked && r.score >= 50).slice(0, 8);
+  let valid = results.filter(r => r.score >= 65).slice(0, 8);
+  if (valid.length === 0) valid = results.filter(r => r.score >= 50).slice(0, 8);
   const cntEl = document.getElementById('top8SummaryCnt');
   if (cntEl) cntEl.textContent = valid.length ? `(${valid.length}종목 · 1위 ${valid[0].name} ${valid[0].score}점)` : '(스캔 후 표시)';
   if (valid.length === 0) {
@@ -1863,9 +1866,9 @@ function renderScannerTable() {
     return;
   }
 
-  const hi75Cnt = list.filter(r => !r.is_blocked && r.score >= 75).length;
-  const hi65Cnt = list.filter(r => !r.is_blocked && r.score >= 65).length;
-  const hi50Cnt = list.filter(r => !r.is_blocked && r.score >= 50).length;
+  const hi75Cnt = list.filter(r => r.score >= 75).length;
+  const hi65Cnt = list.filter(r => r.score >= 65).length;
+  const hi50Cnt = list.filter(r => r.score >= 50).length;
 
   let filtered = list.filter(r => {
     if (!q && hideBlocked && r.is_blocked) return false;
@@ -1909,7 +1912,7 @@ function renderScannerTable() {
   }
 
   tbody.innerHTML = filtered.map(r => {
-    const scCls = r.is_blocked ? 'b-blocked' : (r.score >= 75 ? 'b-score-top' : (r.score >= 65 ? 'b-score-hi' : (r.score >= 50 ? 'b-score-mid' : 'b-score-lo')));
+    const scCls = r.score >= 75 ? 'b-score-top' : (r.score >= 65 ? 'b-score-hi' : (r.score >= 50 ? 'b-score-mid' : 'b-score-lo'));
     const pbBadge = (r.pullback_plan && r.pullback_plan.should_wait && r.score >= 62) ? '<span class="badge b-wait" title="추격 대신 눌림목 대기 추천">⏳눌림대기</span>' : '';
     return `<tr class="scanner-row clickable ${SELECTED_CODE === r.code ? 'selected' : ''}" onclick="selectStock('${r.code}')">
       <td>
@@ -1933,7 +1936,7 @@ function renderScannerTable() {
       mList.innerHTML = '<div class="muted" style="text-align:center;padding:18px;">조건에 맞는 종목이 없습니다. 점수 기준을 낮춰보세요.</div>';
     } else {
       mList.innerHTML = filtered.map(r => {
-        const scCls = r.is_blocked ? 'b-blocked' : (r.score >= 75 ? 'b-score-top' : (r.score >= 65 ? 'b-score-hi' : (r.score >= 50 ? 'b-score-mid' : 'b-score-lo')));
+        const scCls = r.score >= 75 ? 'b-score-top' : (r.score >= 65 ? 'b-score-hi' : (r.score >= 50 ? 'b-score-mid' : 'b-score-lo'));
         return `<div class="m-stock-card ${SELECTED_CODE === r.code ? 'selected' : ''}" onclick="selectStock('${r.code}')">
           <div class="m-sc-top">
             <span class="m-sc-name">${r.name} <span class="subtext">${r.sector}</span></span>
@@ -1994,8 +1997,8 @@ async function runFullScan() {
     APP_STATE.user = data.user;
     APP_STATE.longlong = data.longlong;
     renderAll();
-    const hi75 = (data.scan_results || []).filter(r => !r.is_blocked && r.score >= 75).length;
-    const hi65 = (data.scan_results || []).filter(r => !r.is_blocked && r.score >= 65).length;
+    const hi75 = (data.scan_results || []).filter(r => r.score >= 75).length;
+    const hi65 = (data.scan_results || []).filter(r => r.score >= 65).length;
     const fills = (data.fill_events || []).filter(e => e.status === 'FILLED');
     const tm = data.timing || {};
     const tmStr = tm.fetch_sec !== undefined ? ` (수집 ${tm.fetch_sec}s · 분석 ${tm.cpu_sec}s · 240분 ${tm.m240_sec}s)` : '';
@@ -2122,7 +2125,7 @@ function renderOhlcBar(c) {
 function renderSelectedStock(data) {
   const st = data.stock;
   const an = data.analysis;
-  const scCls = an.is_blocked ? 'b-blocked' : (an.score >= 75 ? 'b-score-top' : (an.score >= 65 ? 'b-score-hi' : (an.score >= 50 ? 'b-score-mid' : 'b-score-lo')));
+  const scCls = an.score >= 75 ? 'b-score-top' : (an.score >= 65 ? 'b-score-hi' : (an.score >= 50 ? 'b-score-mid' : 'b-score-lo'));
   document.getElementById('chartStockTitle').innerHTML =
     `${st.name} <span class="subtext">(${st.code} · ${st.market})</span> ` +
     `<span class="badge ${scCls}">${an.grade ? an.grade+'급 · ' : ''}종합 ${an.score}점</span> ` +
@@ -2335,13 +2338,13 @@ function renderSelectedStock(data) {
   }
 
   const sigBox = document.getElementById('chartSignalsBox');
-  if (an.is_blocked) {
-    sigBox.innerHTML = `<div style="color:var(--up);font-weight:700;">[롱롱이 필터 제외] ${an.filter_flags.join(' / ')}</div>` +
-      (an.signals.length ? an.signals.map(s => `<div style="margin-top:4px;"><span class="badge b-sig">${s.short} (${s.win_rate})</span> ${s.detail}</div>`).join('') : '');
-  } else if (an.signals.length === 0) {
-    sigBox.innerHTML = '<span class="muted">현재 포착된 돌파/고승률 신호가 없습니다.</span>';
+  const llNoteHtml = an.is_blocked
+    ? `<div style="background:#f5f3ff;border:1px solid #ddd6fe;color:#5b21b6;border-radius:5px;padding:4px 7px;margin-bottom:6px;font-size:11.5px;font-weight:700;">🤖 롱롱이 매매금지: ${an.filter_flags.join(' / ')} <span style="font-weight:500;">(객관적 차트 점수는 정상 반영)</span></div>`
+    : '';
+  if (an.signals.length === 0) {
+    sigBox.innerHTML = llNoteHtml + '<span class="muted">현재 포착된 돌파/고승률 신호가 없습니다.</span>';
   } else {
-    sigBox.innerHTML = an.signals.map(s => {
+    sigBox.innerHTML = llNoteHtml + an.signals.map(s => {
       const cls = (s.short && s.short.includes('🚀')) ? 'b-rocket' : (s.is_imminent ? 'b-imminent' : (s.key.startsWith('FOREIGN') ? 'b-for-buy' : (s.key === 'DMI_TREND_GC' ? 'b-dmi' : 'b-sig')));
       return `<div style="margin-bottom:5px; line-height:1.45;"><span class="badge ${cls}">${s.short || s.label} (${s.win_rate})</span><div style="font-size:11.5px; color:#334155; margin-top:2px;">${s.detail}</div></div>`;
     }).join('');
