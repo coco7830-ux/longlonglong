@@ -693,7 +693,7 @@ def fetch_vix_ohlcv():
 
 
 
-def fetch_monthly_ohlcv(code, daily_df=None, count=180, use_cache=True):
+def fetch_monthly_ohlcv(code, daily_df=None, count=260, use_cache=True):
     """
     v15.1: Fetches up to 15 years (180 months) of monthly OHLCV from Naver fchart
     and syncs the current (latest) month bar with daily_df so today's price is always exact.

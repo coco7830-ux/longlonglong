@@ -11,7 +11,7 @@ import indicators as ind
 import longlong
 import cloud_sync
 
-APP_VERSION = "16.3"
+APP_VERSION = "16.4"
 
 
 def _get_resource_dir():
@@ -694,7 +694,7 @@ def api_chart(code):
                 analysis["score_breakdown"]["grade"] = g_c
                 analysis["score_breakdown"]["sector_bonus"] = sec_bonus
 
-    df_month = df_mod.fetch_monthly_ohlcv(code, daily_df=df, count=180, use_cache=True) if tf == "month" else None
+    df_month = df_mod.fetch_monthly_ohlcv(code, daily_df=df, count=260, use_cache=True) if tf == "month" else None
     chart = ind.build_chart_payload(df, timeframe=tf, df_240m=df_240m, df_month=df_month)
     cur_price = float(df["close"].iloc[-1])
 

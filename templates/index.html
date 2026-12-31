@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="롱롱이vs나" />
 <meta name="theme-color" content="#ffffff" />
-<title>롱롱이 vs 나 v16.3</title>
+<title>롱롱이 vs 나 v16.4</title>
 <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
 <link rel="apple-touch-icon" href="/static/logo.png" />
@@ -632,6 +632,61 @@
     .j-group-body { padding: 8px 8px 9px 8px; }
   }
 
+
+  /* v16.4 Compact Mobile VS Summary + Slim Dashboard + Chart Vertical-Scroll Fix */
+  .mob-vs-card {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 8px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .mob-vs-grid {
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center;
+  }
+  .mob-vs-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .mob-vs-col.right { text-align: right; align-items: flex-end; }
+  .mob-vs-who { font-size: 10.5px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px; }
+  .mob-vs-eq { font-size: 13px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; letter-spacing: -0.3px; }
+  .mob-vs-ret { font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mob-vs-mid {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0 4px; gap: 2px;
+  }
+  .mob-vs-badge {
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 99px;
+    white-space: nowrap;
+  }
+  .chart-touch-locked #tvChart,
+  .chart-touch-locked #tvDmiChart {
+    pointer-events: none;
+  }
+  @media (max-width: 768px) {
+    /* Slim down player cards on mobile so BOTH 나 & 롱롱이 fit tightly on screen */
+    .player-card { padding: 8px 9px !important; margin-bottom: 8px !important; }
+    .player-card .card-hd { margin-bottom: 5px !important; gap: 4px !important; }
+    .player-card .card-title { font-size: 13px !important; }
+    .player-card .pill { font-size: 10px !important; padding: 1.5px 5px !important; }
+    .player-card .kpi-row { gap: 4px !important; margin-bottom: 6px !important; }
+    .player-card .kpi {
+      padding: 4px 6px !important;
+      display: flex; justify-content: space-between; align-items: baseline; gap: 4px;
+    }
+    .player-card .kpi-label { font-size: 10px !important; margin-bottom: 0 !important; white-space: nowrap; }
+    .player-card .kpi-val { font-size: 12px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .player-card .m-card-list { gap: 5px !important; }
+    .player-card .m-stock-card { padding: 7px 8px !important; gap: 4px !important; border-radius: 8px !important; }
+    .player-card .m-sc-name { font-size: 12.5px !important; }
+    .player-card .m-sc-grid { padding: 4px 5px !important; gap: 4px !important; }
+    .player-card .m-sc-cell span:first-child { font-size: 9.5px !important; }
+    .player-card .m-sc-cell strong { font-size: 11px !important; }
+    .player-card .ll-ai-bubble { padding: 4px 7px !important; font-size: 10.5px !important; line-height: 1.38 !important; }
+    .player-card .pending-box { margin-top: 6px !important; padding: 6px 7px !important; }
+    .player-card .pending-title { font-size: 10.5px !important; }
+    .player-card .pending-row { font-size: 11px !important; padding: 3px 0 !important; }
+
+    /* Native vertical page scroll over Lightweight Charts on mobile */
+    #tvChart, #tvDmiChart { touch-action: pan-y; }
+  }
+
 </style>
 </head>
 <body>
@@ -641,7 +696,7 @@
     <img src="/static/logo.png" alt="롱롱이 vs 나" class="brand-logo" />
     <div style="display:flex; align-items:center; gap:7px;">
       <h1>롱롱이 vs 나</h1>
-      <span class="brand-badge">v16.3</span>
+      <span class="brand-badge">v16.4</span>
     </div>
   </div>
   <div class="top-actions">
@@ -662,6 +717,24 @@
 
 <!-- TAB 1: DASHBOARD -->
 <div id="tab-dashboard" class="tab-panel active">
+  <div id="mobVsBanner" class="mob-only mob-vs-card">
+    <div class="mob-vs-grid">
+      <div class="mob-vs-col">
+        <span class="mob-vs-who" style="color:var(--primary);">👤 나</span>
+        <span class="mob-vs-eq" id="mvUEq">-</span>
+        <span class="mob-vs-ret" id="mvURet">-</span>
+      </div>
+      <div class="mob-vs-mid">
+        <span style="font-size:10px; font-weight:800; color:var(--muted);">VS</span>
+        <span class="mob-vs-badge b-score-lo" id="mvGap">대결 중</span>
+      </div>
+      <div class="mob-vs-col right">
+        <span class="mob-vs-who" style="color:var(--purple);">🤖 롱롱이</span>
+        <span class="mob-vs-eq" id="mvLEq">-</span>
+        <span class="mob-vs-ret" id="mvLRet">-</span>
+      </div>
+    </div>
+  </div>
   <div class="grid-2">
     <div class="card player-card user-card">
       <div class="card-hd">
@@ -818,6 +891,7 @@
       <div class="chart-util-bar">
         <button class="util-toggle-btn" id="btnToggleChartCtrls" onclick="toggleChartControls()">🎛️ 지표 설정 ▾</button>
         <button class="util-toggle-btn" id="btnToggleRecent5" onclick="toggleRecent5Bar()" style="display:none;">📅 5영업일 검증 ▾</button>
+        <button class="util-toggle-btn mob-only" id="btnChartTouchLock" onclick="toggleChartTouchLock()">🔓 차트조작 ON</button>
       </div>
 
       <div class="chart-controls collapsible-box" id="chartControlsBox">
@@ -1421,6 +1495,7 @@ function renderAll() {
   document.getElementById('chkFees').checked = !!APP_STATE.apply_fees;
   document.getElementById('chkAutoRun').checked = !!APP_STATE.auto_close_run;
 
+  renderMobVsBanner(APP_STATE.user, APP_STATE.longlong);
   renderPlayerCard('u', APP_STATE.user, true);
   renderPlayerCard('l', APP_STATE.longlong, false);
   renderMarketBreadth(APP_STATE.market_breadth);
@@ -1469,6 +1544,49 @@ async function shutdownDesktopApp() {
     toast('앱을 완전히 종료합니다...');
     setTimeout(() => { try { window.close(); } catch(e){} }, 350);
   } catch (e) {}
+}
+
+function renderMobVsBanner(u, l) {
+  if (!u || !l) return;
+  const uEq = document.getElementById('mvUEq');
+  const uRet = document.getElementById('mvURet');
+  const lEq = document.getElementById('mvLEq');
+  const lRet = document.getElementById('mvLRet');
+  const gapEl = document.getElementById('mvGap');
+  if (!uEq || !lEq) return;
+
+  uEq.textContent = fmtNum(u.total_equity) + '원';
+  uRet.textContent = `이번달 ${fmtPct(u.month_return_pct)}`;
+  uRet.className = 'mob-vs-ret ' + pctClass(u.month_return_pct);
+
+  lEq.textContent = fmtNum(l.total_equity) + '원';
+  lRet.textContent = `이번달 ${fmtPct(l.month_return_pct)}`;
+  lRet.className = 'mob-vs-ret ' + pctClass(l.month_return_pct);
+
+  if (gapEl) {
+    const diff = Number(u.month_return_pct || 0) - Number(l.month_return_pct || 0);
+    if (Math.abs(diff) < 0.01) {
+      gapEl.textContent = '동률';
+      gapEl.className = 'mob-vs-badge b-score-lo';
+    } else if (diff > 0) {
+      gapEl.textContent = `나 +${diff.toFixed(2)}%p`;
+      gapEl.className = 'mob-vs-badge b-sig';
+    } else {
+      gapEl.textContent = `롱 +${Math.abs(diff).toFixed(2)}%p`;
+      gapEl.className = 'mob-vs-badge b-dmi';
+    }
+  }
+}
+
+function toggleChartTouchLock() {
+  const card = document.getElementById('chartCard');
+  const btn = document.getElementById('btnChartTouchLock');
+  if (!card) return;
+  const locked = card.classList.toggle('chart-touch-locked');
+  if (btn) {
+    btn.classList.toggle('active', locked);
+    btn.textContent = locked ? '🔒 차트잠금 (스크롤전용)' : '🔓 차트조작 ON';
+  }
 }
 
 function renderPlayerCard(prefix, st, isUser) {
@@ -2314,9 +2432,20 @@ function drawTVChart(chart) {
     width: container.clientWidth, height: isMobChart ? 295 : 375,
     layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: isMobChart ? 9.5 : 11 },
     grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-    rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64 },
+    rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64, autoScale: true },
     timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: isMobChart ? 6 : 10 },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    handleScroll: {
+      mouseWheel: !isMobChart,
+      pressedMouseMove: !isMobChart,
+      horzTouchDrag: true,
+      vertTouchDrag: false,
+    },
+    handleScale: {
+      axisPressedMouseMove: { time: !isMobChart, price: false },
+      mouseWheel: !isMobChart,
+      pinch: true,
+    },
   });
 
   try { TV_SERIES.sqZone = TV_CHART.addCustomSeries(new SqueezeZoneSeries(), { priceLineVisible: false, lastValueVisible: false }); } catch (e) { TV_SERIES.sqZone = null; }
@@ -2348,9 +2477,20 @@ function drawTVChart(chart) {
       width: dmiContainer.clientWidth || container.clientWidth, height: isMobChart ? 110 : 135,
       layout: { background: { color: '#ffffff' }, textColor: '#334155', fontSize: isMobChart ? 9.5 : 10.5 },
       grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-      rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      rightPriceScale: { borderColor: '#e2e8f0', minimumWidth: isMobChart ? 50 : 64, autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } },
       timeScale: { borderColor: '#e2e8f0', timeVisible: !!chart.is_intraday, secondsVisible: false, rightOffset: isMobChart ? 6 : 10 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      handleScroll: {
+        mouseWheel: !isMobChart,
+        pressedMouseMove: !isMobChart,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: !isMobChart, price: false },
+        mouseWheel: !isMobChart,
+        pinch: true,
+      },
     });
 
     TV_DMI_SERIES.pdi = TV_DMI_CHART.addLineSeries({ color: '#dc2626', lineWidth: 1.8, title: '+DI', priceLineVisible: false });

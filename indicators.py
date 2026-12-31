@@ -2812,7 +2812,12 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
     c_vis, o_vis, h_vis, l_vis, v_vis = cdf["close"].values, cdf["open"].values, cdf["high"].values, cdf["low"].values, cdf["volume"].values
     sa_arr, sb_arr = sa_vis.values, sb_vis.values
 
-    min_sq_bars = 3 if timeframe in ("week", "month") else 4
+    # v16.4 Timeframe-Aware Squeeze, Double-Cross, Bottom & Cloud Marker Engine
+    # (Fixes missed Weekly/Monthly squeeze breakouts like Celltrion 2nd monthly breakout!)
+    ma60_vis = ma60.reindex(vis_idx).values
+    is_wm = timeframe in ("week", "month")
+
+    min_sq_bars = 2 if timeframe == "month" else (3 if timeframe == "week" else 4)
     squeeze_spans, run_start = [], None
     for i in range(len(vis_idx)):
         if sq_vis[i]:
@@ -2839,28 +2844,82 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
     unit_lbl = "개월" if timeframe == "month" else ("주" if timeframe == "week" else "봉")
     squeeze_markers = []
+    marked_sq_times = set()
+
     for st, ed in squeeze_spans:
         span_len = ed - st + 1
+        # Use recent window inside squeeze box so a stray wick from 2 years ago never blocks a real monthly/weekly breakout!
+        recent_st = max(st, ed - (7 if is_wm else 14))
+        sq_box_hi = float(np.max(h_vis[recent_st:ed + 1]))
+        sq_box_lo = float(np.min(l_vis[recent_st:ed + 1]))
+        sq_close_hi = float(np.max(c_vis[recent_st:ed + 1]))
+
         if ed == len(vis_idx) - 1:
-            squeeze_markers.append({"time": fmt_t(vis_idx[ed]), "position": "belowBar", "color": "#d97706", "shape": "circle", "text": f"🟧응축중({span_len}{unit_lbl})"})
+            # Check if the CURRENT (in-progress) weekly/monthly bar is ALREADY breaking out upward while BB is barely inside KC!
+            c_cur, o_cur, h_cur = c_vis[ed], o_vis[ed], h_vis[ed]
+            c_prv = c_vis[ed - 1] if ed > 0 else c_cur
+            chg_cur = (c_cur - c_prv) / max(c_prv, 1) * 100.0
+            prev_box_hi = float(np.max(h_vis[recent_st:ed])) if ed > recent_st else sq_box_hi
+            bb_u_cur, kc_u_cur = bb_up_vis[ed], kc_up_vis[ed]
+            live_fire_up = (
+                is_wm and ed > 0
+                and mom_vis[ed] > 0 and mom_vis[ed] > mom_vis[ed - 1]
+                and c_cur > c_prv and (c_cur > o_cur or chg_cur >= 2.5)
+                and c_cur >= prev_box_hi * 0.99
+                and ((pd.notna(bb_u_cur) and h_cur >= bb_u_cur * 0.97) or (pd.notna(kc_u_cur) and c_cur >= kc_u_cur * 0.985))
+            )
+            t_ed = fmt_t(vis_idx[ed])
+            if live_fire_up:
+                squeeze_markers.append({"time": t_ed, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
+            else:
+                squeeze_markers.append({"time": t_ed, "position": "belowBar", "color": "#d97706", "shape": "circle", "text": f"🟧응축중({span_len}{unit_lbl})"})
+            marked_sq_times.add(t_ed)
             continue
 
-        sq_box_hi, sq_box_lo = float(np.max(h_vis[st:ed + 1])), float(np.min(l_vis[st:ed + 1]))
-        for rel_idx in range(ed + 1, min(ed + 3, len(vis_idx))):
+        max_rel_win = 4 if is_wm else 3
+        for rel_idx in range(ed + 1, min(ed + max_rel_win, len(vis_idx))):
             if rel_idx <= 0:
                 continue
             t_rel = fmt_t(vis_idx[rel_idx])
+            if t_rel in marked_sq_times:
+                continue
             bb_u, bb_d, kc_u, kc_d, v20 = bb_up_vis[rel_idx], bb_dn_vis[rel_idx], kc_up_vis[rel_idx], kc_dn_vis[rel_idx], vol20_vis[rel_idx]
+            m20_r = ma20_vis[rel_idx]
             chg_r = (c_vis[rel_idx] - c_vis[rel_idx - 1]) / max(c_vis[rel_idx - 1], 1) * 100.0
+            is_live_last = (rel_idx == len(vis_idx) - 1)
 
             mom_up_rising = (mom_vis[rel_idx] > 0) and (mom_vis[rel_idx] > mom_vis[rel_idx - 1])
-            bull_candle = (c_vis[rel_idx] > c_vis[rel_idx - 1]) and (c_vis[rel_idx] > o_vis[rel_idx] or chg_r >= 2.0)
-            pierced_upper = (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.988) or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.995)
-            broke_box_hi = c_vis[rel_idx] >= sq_box_hi * 0.992
-            vol_or_obv_ok = (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 1.1) or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
-            if mom_up_rising and bull_candle and broke_box_hi and pierced_upper and vol_or_obv_ok and (pdi_vis[rel_idx] >= mdi_vis[rel_idx]):
-                squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
-                break
+            mom_turning_up = (mom_vis[rel_idx] > mom_vis[rel_idx - 1]) and (mom_vis[rel_idx] > 0 or (pd.notna(m20_r) and c_vis[rel_idx] > m20_r))
+            bull_candle = (c_vis[rel_idx] > c_vis[rel_idx - 1]) and (c_vis[rel_idx] >= o_vis[rel_idx] or chg_r >= 2.0)
+
+            if is_wm:
+                # Weekly/Monthly: allow clean breakout of recent squeeze close/high OR upper band expansion
+                pierced_upper = (
+                    (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.965)
+                    or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.98)
+                    or (pd.notna(bb_u) and pd.notna(kc_u) and bb_u >= kc_u and c_vis[rel_idx] > m20_r)
+                )
+                broke_box_hi = (c_vis[rel_idx] >= sq_close_hi * 0.995) or (h_vis[rel_idx] >= sq_box_hi * 0.99)
+                dmi_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.85) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.5)
+                # In-progress month/week can have partial volume, so don't reject live bars on cumulative volume!
+                vol_or_obv_ok = (
+                    is_live_last
+                    or (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 0.92)
+                    or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
+                    or chg_r >= 3.0
+                )
+                if mom_turning_up and bull_candle and (broke_box_hi or pierced_upper) and dmi_ok and vol_or_obv_ok:
+                    squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
+                    marked_sq_times.add(t_rel)
+                    break
+            else:
+                pierced_upper = (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.988) or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.995)
+                broke_box_hi = c_vis[rel_idx] >= sq_box_hi * 0.992
+                vol_or_obv_ok = (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 1.1) or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
+                if mom_up_rising and bull_candle and broke_box_hi and pierced_upper and vol_or_obv_ok and (pdi_vis[rel_idx] >= mdi_vis[rel_idx]):
+                    squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
+                    marked_sq_times.add(t_rel)
+                    break
 
             mom_dn_falling = (mom_vis[rel_idx] < 0) and (mom_vis[rel_idx] < mom_vis[rel_idx - 1])
             bear_candle = (c_vis[rel_idx] < c_vis[rel_idx - 1]) and (c_vis[rel_idx] < o_vis[rel_idx])
@@ -2868,27 +2927,35 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
             broke_box_lo = c_vis[rel_idx] <= sq_box_lo * 1.008
             if mom_dn_falling and bear_candle and (broke_box_lo or pierced_lower):
                 squeeze_markers.append({"time": t_rel, "position": "aboveBar", "color": "#2563eb", "shape": "arrowDown", "text": f"📉하방이탈({span_len}{unit_lbl})"})
+                marked_sq_times.add(t_rel)
                 break
 
+    # Double-Cross & Long-MA Breakdown Markers (Monthly uses 120·200 if available, else 60·120!)
     ma_breakdown_markers, double_cross_markers = [], []
     last_mb_idx, last_dc_up_idx, last_dc_dn_idx = -15, -20, -20
     cooldown_mb = 4 if timeframe == "month" else (6 if timeframe == "week" else (20 if is_intraday else 18))
     look_dc = 4 if timeframe == "month" else (5 if timeframe == "week" else (20 if is_intraday else 12))
     dc_up_mult, dc_dn_mult = (1.006, 0.994) if is_intraday else (1.012, 0.988)
 
+    use_m60_120 = (timeframe == "month") and (not np.any(pd.notna(ma200_vis)))
+    ma_a_vis = ma60_vis if use_m60_120 else ma120_vis
+    ma_b_vis = ma120_vis if use_m60_120 else ma200_vis
+    pair_lbl = "60·120" if use_m60_120 else "120·200"
+    long_lbl = "120선" if use_m60_120 else "200선"
+
     for i in range(2, len(vis_idx)):
-        m120, m200 = ma120_vis[i], ma200_vis[i]
-        m120_p, m200_p = ma120_vis[i - 1], ma200_vis[i - 1]
+        ma_a, ma_b = ma_a_vis[i], ma_b_vis[i]
+        ma_a_p, ma_b_p = ma_a_vis[i - 1], ma_b_vis[i - 1]
         c_i, c_p = c_vis[i], c_vis[i - 1]
         t = fmt_t(vis_idx[i])
 
-        if pd.notna(m120) and pd.notna(m200) and pd.notna(m120_p) and pd.notna(m200_p):
-            hi_now, lo_now = max(m120, m200), min(m120, m200)
-            hi_prev, lo_prev = max(m120_p, m200_p), min(m120_p, m200_p)
+        if pd.notna(ma_a) and pd.notna(ma_b) and pd.notna(ma_a_p) and pd.notna(ma_b_p):
+            hi_now, lo_now = max(ma_a, ma_b), min(ma_a, ma_b)
+            hi_prev, lo_prev = max(ma_a_p, ma_b_p), min(ma_a_p, ma_b_p)
 
             if (i - last_dc_up_idx) >= cooldown_mb and c_i > hi_now * dc_up_mult and c_p <= hi_prev * 1.010:
                 was_below_both = any(
-                    pd.notna(ma120_vis[bk]) and pd.notna(ma200_vis[bk]) and c_vis[bk] < min(ma120_vis[bk], ma200_vis[bk]) * dc_dn_mult
+                    pd.notna(ma_a_vis[bk]) and pd.notna(ma_b_vis[bk]) and c_vis[bk] < min(ma_a_vis[bk], ma_b_vis[bk]) * dc_dn_mult
                     for bk in range(max(0, i - look_dc), i)
                 )
                 if was_below_both:
@@ -2897,7 +2964,7 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
             if (i - last_dc_dn_idx) >= cooldown_mb and c_i < lo_now * dc_dn_mult and c_p >= lo_prev * 0.990:
                 was_above_both = any(
-                    pd.notna(ma120_vis[bk]) and pd.notna(ma200_vis[bk]) and c_vis[bk] > max(ma120_vis[bk], ma200_vis[bk]) * dc_up_mult
+                    pd.notna(ma_a_vis[bk]) and pd.notna(ma_b_vis[bk]) and c_vis[bk] > max(ma_a_vis[bk], ma_b_vis[bk]) * dc_up_mult
                     for bk in range(max(0, i - look_dc), i)
                 )
                 if was_above_both:
@@ -2908,37 +2975,48 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
         if (i - last_mb_idx) < cooldown_mb:
             continue
-        if pd.notna(m120) and pd.notna(m200) and pd.notna(m120_p) and pd.notna(m200_p):
-            min_now, min_prev = min(m120, m200), min(m120_p, m200_p)
+        if pd.notna(ma_a) and pd.notna(ma_b) and pd.notna(ma_a_p) and pd.notna(ma_b_p):
+            min_now, min_prev = min(ma_a, ma_b), min(ma_a_p, ma_b_p)
             was_above = any(
-                pd.notna(ma120_vis[bk]) and pd.notna(ma200_vis[bk]) and c_vis[bk] >= min(ma120_vis[bk], ma200_vis[bk]) * 0.985
+                pd.notna(ma_a_vis[bk]) and pd.notna(ma_b_vis[bk]) and c_vis[bk] >= min(ma_a_vis[bk], ma_b_vis[bk]) * 0.985
                 for bk in range(max(0, i - 4), i)
             )
             if c_i < min_now * 0.98 and c_p < min_prev * 0.98 and was_above:
-                ma_breakdown_markers.append({"time": t, "position": "aboveBar", "color": "#991b1b", "shape": "arrowDown", "text": "💥120·200이탈"})
+                ma_breakdown_markers.append({"time": t, "position": "aboveBar", "color": "#991b1b", "shape": "arrowDown", "text": f"💥{pair_lbl}이탈"})
                 last_mb_idx = i
                 continue
-        if pd.notna(m200) and pd.notna(m200_p) and c_p >= m200_p * 0.99 and c_i < m200 * 0.97:
-            ma_breakdown_markers.append({"time": t, "position": "aboveBar", "color": "#b91c1c", "shape": "arrowDown", "text": "💥200선이탈"})
+        if pd.notna(ma_b) and pd.notna(ma_b_p) and c_p >= ma_b_p * 0.99 and c_i < ma_b * 0.97:
+            ma_breakdown_markers.append({"time": t, "position": "aboveBar", "color": "#b91c1c", "shape": "arrowDown", "text": f"💥{long_lbl}이탈"})
             last_mb_idx = i
             continue
 
-    bottom_markers, last_bot_idx = [], -25
-    for i in range(25, len(vis_idx)):
-        if (i - last_bot_idx) < 18:
+    # Adaptive Bottom Markers for Month / Week / Day
+    bot_start = 14 if timeframe == "month" else (20 if timeframe == "week" else 25)
+    bot_look = 12 if timeframe == "month" else (18 if timeframe == "week" else 25)
+    bot_gap = 3 if timeframe == "month" else (4 if timeframe == "week" else 5)
+    bot_cd = 5 if timeframe == "month" else (8 if timeframe == "week" else 18)
+    climax_vol_mult = 1.55 if timeframe == "month" else (1.8 if timeframe == "week" else 2.3)
+    climax_rsi = 40.0 if timeframe == "month" else (37.0 if timeframe == "week" else 34.0)
+    div_rsi_lim = 42.0 if timeframe == "month" else (40.0 if timeframe == "week" else 38.0)
+
+    bottom_markers, last_bot_idx = [], -bot_cd - 1
+    for i in range(bot_start, len(vis_idx)):
+        if (i - last_bot_idx) < bot_cd:
             continue
         t = fmt_t(vis_idx[i])
-        m20, m200, v20 = ma20_vis[i], ma200_vis[i], vol20_vis[i]
+        m20, m_long, v20 = ma20_vis[i], ma_b_vis[i], vol20_vis[i]
         rng = max(h_vis[i] - l_vis[i], 1e-6)
         lwick, cpos = (min(o_vis[i], c_vis[i]) - l_vis[i]) / rng, (c_vis[i] - l_vis[i]) / rng
 
-        prev_window_l, prev_window_r, prev_window_o = l_vis[i - 25:i - 5], rsi14_vis[i - 25:i - 5], obv_vis[i - 25:i - 5]
+        prev_window_l = l_vis[max(0, i - bot_look):i - bot_gap]
+        prev_window_r = rsi14_vis[max(0, i - bot_look):i - bot_gap]
+        prev_window_o = obv_vis[max(0, i - bot_look):i - bot_gap]
         if len(prev_window_l) > 0:
             p_min_prev, r_min_prev, o_min_prev = float(np.min(prev_window_l)), float(np.min(prev_window_r)), float(np.min(prev_window_o))
             if (
-                l_vis[i] <= p_min_prev * 1.012 and r_min_prev <= 38.0
-                and rsi14_vis[i] >= r_min_prev + 3.5 and (c_vis[i] > o_vis[i] or c_vis[i] > c_vis[i - 1])
-                and (obv_vis[i] >= o_min_prev or (pd.notna(v20) and v20 > 0 and v_vis[i] >= v20 * 1.2))
+                l_vis[i] <= p_min_prev * 1.015 and r_min_prev <= div_rsi_lim
+                and rsi14_vis[i] >= r_min_prev + 3.0 and (c_vis[i] > o_vis[i] or c_vis[i] > c_vis[i - 1])
+                and (obv_vis[i] >= o_min_prev or (pd.notna(v20) and v20 > 0 and v_vis[i] >= v20 * 1.15))
             ):
                 bottom_markers.append({"time": t, "position": "belowBar", "color": "#059669", "shape": "arrowUp", "text": "💎다이버전스바닥"})
                 last_bot_idx = i
@@ -2946,35 +3024,41 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
         if (
             pd.notna(m20) and pd.notna(v20) and v20 > 0 and c_vis[i] < m20 * 0.96
-            and rsi14_vis[i] <= 34.0 and v_vis[i] >= v20 * 2.3
-            and ((lwick >= 0.45 and cpos >= 0.55) or (c_vis[i - 1] < o_vis[i - 1] and c_vis[i] > o_vis[i - 1]))
+            and rsi14_vis[i] <= climax_rsi and v_vis[i] >= v20 * climax_vol_mult
+            and ((lwick >= 0.42 and cpos >= 0.52) or (c_vis[i - 1] < o_vis[i - 1] and c_vis[i] > o_vis[i - 1]))
         ):
             bottom_markers.append({"time": t, "position": "belowBar", "color": "#7c3aed", "shape": "arrowUp", "text": "🔥투매클라이맥스"})
             last_bot_idx = i
             continue
 
         if (
-            pd.notna(m200) and pd.notna(v20) and v20 > 0
-            and l_vis[i] <= m200 * 1.015 and l_vis[i] >= m200 * 0.965
-            and c_vis[i] > m200 and (c_vis[i] > o_vis[i] or c_vis[i] > c_vis[i - 1])
-            and rsi14_vis[i] <= 46.0 and v_vis[i] >= v20 * 1.2
+            pd.notna(m_long) and pd.notna(v20) and v20 > 0
+            and l_vis[i] <= m_long * 1.02 and l_vis[i] >= m_long * 0.96
+            and c_vis[i] > m_long and (c_vis[i] > o_vis[i] or c_vis[i] > c_vis[i - 1])
+            and rsi14_vis[i] <= 48.0 and (v_vis[i] >= v20 * 1.05 or i == len(vis_idx) - 1)
         ):
-            bottom_markers.append({"time": t, "position": "belowBar", "color": "#0d9488", "shape": "arrowUp", "text": "🛡️200선지지바닥"})
+            bottom_markers.append({"time": t, "position": "belowBar", "color": "#0d9488", "shape": "arrowUp", "text": f"🛡️{long_lbl}지지바닥"})
             last_bot_idx = i
             continue
 
-    cloud_markers, last_cld_idx = [], -15
-    for i in range(6, len(vis_idx)):
-        if (i - last_cld_idx) < 12:
+    # Adaptive Cloud Breakout Markers for Month / Week / Day
+    cld_cd = 4 if timeframe == "month" else (6 if timeframe == "week" else 12)
+    cld_below_n = 2 if timeframe == "month" else (3 if timeframe == "week" else 5)
+    cloud_markers, last_cld_idx = [], -cld_cd - 1
+    for i in range(cld_below_n + 1, len(vis_idx)):
+        if (i - last_cld_idx) < cld_cd:
             continue
         if pd.notna(sa_arr[i]) and pd.notna(sb_arr[i]) and pd.notna(sa_arr[i - 1]) and pd.notna(sb_arr[i - 1]):
             top_now, top_prev = max(sa_arr[i], sb_arr[i]), max(sa_arr[i - 1], sb_arr[i - 1])
             if c_vis[i] > top_now and c_vis[i - 1] <= top_prev:
-                was_below = all(c_vis[k] <= max(sa_arr[k], sb_arr[k]) for k in range(i - 5, i) if pd.notna(sa_arr[k]) and pd.notna(sb_arr[k]))
+                was_below = all(
+                    c_vis[k] <= max(sa_arr[k], sb_arr[k])
+                    for k in range(i - cld_below_n, i)
+                    if pd.notna(sa_arr[k]) and pd.notna(sb_arr[k])
+                )
                 if was_below:
                     cloud_markers.append({"time": fmt_t(vis_idx[i]), "position": "belowBar", "color": "#16a34a", "shape": "arrowUp", "text": "☁️구름돌파"})
                     last_cld_idx = i
-
     return {
         "timeframe": timeframe,
         "is_intraday": is_intraday,
