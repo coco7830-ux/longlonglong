@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="롱롱이vs나" />
 <meta name="theme-color" content="#ffffff" />
-<title>롱롱이 vs 나 v16.5</title>
+<title>롱롱이 vs 나 v16.6</title>
 <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
 <link rel="icon" type="image/png" href="/static/logo.png" />
 <link rel="apple-touch-icon" href="/static/logo.png" />
@@ -696,7 +696,7 @@
     <img src="/static/logo.png" alt="롱롱이 vs 나" class="brand-logo" />
     <div style="display:flex; align-items:center; gap:7px;">
       <h1>롱롱이 vs 나</h1>
-      <span class="brand-badge">v16.5</span>
+      <span class="brand-badge">v16.6</span>
     </div>
   </div>
   <div class="top-actions">
@@ -1296,22 +1296,23 @@ class SqueezeZoneRenderer {
   draw(target) {
     if (!this._data || !this._data.bars || !this._data.visibleRange) return;
     const bars = this._data.bars;
-    const from = Math.max(0, this._data.visibleRange.from), to = Math.min(bars.length, this._data.visibleRange.to);
+    const from = Math.max(0, Math.floor(this._data.visibleRange.from));
+    const to = Math.min(bars.length, Math.ceil(this._data.visibleRange.to));
     if (to - from < 1) return;
     target.useBitmapCoordinateSpace(scope => {
       const ctx = scope.context;
       const hR = scope.horizontalPixelRatio, vR = scope.verticalPixelRatio;
       const H = scope.bitmapSize.height;
-      const halfW = Math.max(2, ((this._data.barSpacing || 6) * hR) * 0.52);
-      const ribbonH = Math.max(6, Math.round(7 * vR));
+      const halfW = Math.max(2, ((this._data.barSpacing || 6) * hR) * 0.54);
+      const ribbonH = Math.max(7, Math.round(8 * vR));
       ctx.save();
       for (let i = from; i < to; i++) {
         const d = bars[i].originalData;
         if (!d || !d.inSqueeze) continue;
         const left = bars[i].x * hR - halfW;
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.13)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
         ctx.fillRect(left, 0, halfW * 2, H);
-        ctx.fillStyle = d.momUp ? 'rgba(234, 88, 12, 0.85)' : 'rgba(217, 119, 6, 0.72)';
+        ctx.fillStyle = d.momUp ? 'rgba(234, 88, 12, 0.90)' : 'rgba(217, 119, 6, 0.78)';
         ctx.fillRect(left, H - ribbonH, halfW * 2, ribbonH);
       }
       ctx.restore();
@@ -1320,8 +1321,11 @@ class SqueezeZoneRenderer {
 }
 class SqueezeZoneSeries {
   constructor() { this._renderer = new SqueezeZoneRenderer(); }
-  priceValueBuilder() { return []; }
-  isWhitespace(d) { return !d || d.inSqueeze === undefined; }
+  // v16.6 FIX: Must return valid numeric [refPrice] so Lightweight Charts v4.2 actually renders squeeze zones!
+  priceValueBuilder(row) {
+    return (row && row.refPrice != null && !isNaN(row.refPrice)) ? [row.refPrice] : [NaN];
+  }
+  isWhitespace(d) { return !d || d.refPrice == null || isNaN(d.refPrice); }
   renderer() { return this._renderer; }
   update(data) { this._renderer.update(data); }
   defaultOptions() { return { color: '#f59e0b' }; }
@@ -1965,6 +1969,8 @@ async function runFullScan() {
       const chunkSize = 22;
       let mergedResults = [];
       let mergedPrices = {};
+      let mergedBreadth = {};
+      let mergedPendOhlcv = {};
       for (let i = 0; i < allCodes.length; i += chunkSize) {
         const batch = allCodes.slice(i, i + chunkSize);
         btn.textContent = `스캔 ${Math.min(i + chunkSize, allCodes.length)}/${allCodes.length}...`;
@@ -1976,11 +1982,26 @@ async function runFullScan() {
         if (!cj.ok) throw new Error(cj.error || '청크 스캔 실패');
         mergedResults = mergedResults.concat(cj.results || []);
         Object.assign(mergedPrices, cj.price_map || {});
+        if (cj.breadth_agg) {
+          for (const [dt, arr] of Object.entries(cj.breadth_agg)) {
+            if (!mergedBreadth[dt]) mergedBreadth[dt] = [0, 0, 0, 0];
+            mergedBreadth[dt][0] += arr[0] || 0;
+            mergedBreadth[dt][1] += arr[1] || 0;
+            mergedBreadth[dt][2] += arr[2] || 0;
+            mergedBreadth[dt][3] += arr[3] || 0;
+          }
+        }
+        if (cj.pending_ohlcv) Object.assign(mergedPendOhlcv, cj.pending_ohlcv);
       }
       btn.textContent = '마무리 중...';
       const rFin = await fetch('/api/scan_finalize', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ results: mergedResults, price_map: mergedPrices }),
+        body: JSON.stringify({
+          results: mergedResults,
+          price_map: mergedPrices,
+          breadth_agg: mergedBreadth,
+          pending_ohlcv: mergedPendOhlcv,
+        }),
       });
       data = await rFin.json();
       if (!data.ok) throw new Error(data.error || '스캔 마무리 실패');

@@ -152,7 +152,9 @@ def calc_ttm_squeeze(df, bb_len=20, bb_mult=2.0, kc_len=20, kc_mult=1.5):
     bb_up = bb_mid + bb_mult * bb_std
     bb_dn = bb_mid - bb_mult * bb_std
 
-    kc_mid = close.ewm(span=kc_len, adjust=False).mean()
+    # v16.6 Unified TTM Squeeze Midline (SMA 20 — matches classic John Carter / LazyBear TTM Squeeze
+    # so strong uptrends like SK Hynix don't suffer EMA-vs-SMA divergence breaking valid squeezes!)
+    kc_mid = bb_mid
     atr_kc = calc_atr(df, kc_len)
     kc_up = kc_mid + kc_mult * atr_kc
     kc_dn = kc_mid - kc_mult * atr_kc
@@ -2590,9 +2592,10 @@ def apply_universe_cross_analysis(results):
                 "group": g, "tier": tier, "bonus": bonus, "label": lbl,
                 "strong_count": strong_cnt, "total_count": cnt, "foreign_buy_ratio": round(for_ratio * 100), "avg_rs_60d": avg_rs60,
             }
-            if not x["is_blocked"] and bonus != 0:
-                # Never boost a stock that failed the 3-timeframe gate or has a hard cap!
-                if bonus > 0 and (not x.get("mtf_gate", {}).get("allow_buy", True) or x["score_breakdown"].get("cap_applied") is not None):
+            if bonus != 0:
+                # v16.6: Allow sector bonus on valid trend AND longlong_skip (when no hard risk cap), matching /api/chart 100%!
+                gate_m = x.get("mtf_gate", {})
+                if bonus > 0 and ((not gate_m.get("allow_buy", True) and gate_m.get("mode") != "longlong_skip") or x["score_breakdown"].get("cap_applied") is not None):
                     continue
                 adj = 3 if bonus >= 5 else (2 if bonus > 0 else -2)
                 x["score"] = max(10, min(100, x["score"] + adj))
@@ -2611,11 +2614,13 @@ def apply_universe_cross_analysis(results):
     return results, sector_board
 
 
-def analyze_market_breadth(ohlcv_map, kospi_df=None, kosdaq_df=None, vix_df=None, market_investor=None):
+def analyze_market_breadth(ohlcv_map, kospi_df=None, kosdaq_df=None, vix_df=None, market_investor=None, breadth_agg=None):
     signals, stats = [], {}
 
+    adv_counts, tot_counts, up_vols, tot_vols = {}, {}, {}, {}
+    sample_n = 0
     if ohlcv_map and len(ohlcv_map) >= 15:
-        adv_counts, tot_counts, up_vols, tot_vols = {}, {}, {}, {}
+        sample_n = len(ohlcv_map)
         for code, df in ohlcv_map.items():
             if len(df) < 30:
                 continue
@@ -2631,9 +2636,19 @@ def analyze_market_breadth(ohlcv_map, kospi_df=None, kosdaq_df=None, vix_df=None
                 if c_val > 0:
                     adv_counts[d_str] = adv_counts.get(d_str, 0) + 1
                     up_vols[d_str] = up_vols.get(d_str, 0.0) + v_val
+    elif breadth_agg and isinstance(breadth_agg, dict):
+        for d_str, vals in breadth_agg.items():
+            if isinstance(vals, (list, tuple)) and len(vals) >= 4:
+                adv_counts[d_str] = int(vals[0])
+                tot_counts[d_str] = int(vals[1])
+                up_vols[d_str] = float(vals[2])
+                tot_vols[d_str] = float(vals[3])
+        if tot_counts:
+            sample_n = max(tot_counts.values())
 
+    if tot_counts and sample_n >= 15:
         dates = sorted(tot_counts.keys())
-        dates = [d for d in dates if tot_counts[d] >= max(10, int(len(ohlcv_map) * 0.5))]
+        dates = [d for d in dates if tot_counts[d] >= max(10, int(sample_n * 0.5))]
         if len(dates) >= 15:
             ratios = pd.Series([adv_counts.get(d, 0) / tot_counts[d] for d in dates], index=dates)
             zbt_ema = ratios.ewm(span=10, adjust=False).mean()
@@ -2880,15 +2895,16 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
     ma60_vis = ma60.reindex(vis_idx).values
     is_wm = timeframe in ("week", "month")
 
-    # v16.5 Long-Squeeze 1-bar micro-blip bridge for Weekly/Monthly charts
+    # v16.6 Unified Multi-Timeframe Squeeze Engine (240m · 일봉 · 주봉 · 월봉 전체 보정)
     sq_eff = sq_vis.copy()
-    if is_wm:
-        for i in range(1, len(vis_idx) - 1):
-            if (not sq_eff[i]) and sq_eff[i - 1] and sq_eff[i + 1]:
-                if pd.notna(bb_up_vis[i]) and pd.notna(kc_up_vis[i]) and bb_up_vis[i] <= kc_up_vis[i] * 1.03 and bb_dn_vis[i] >= kc_dn_vis[i] * 0.97:
-                    sq_eff[i] = True
+    blip_hi_tol = 1.03 if is_wm else 1.02
+    blip_lo_tol = 0.97 if is_wm else 0.98
+    for i in range(1, len(vis_idx) - 1):
+        if (not sq_eff[i]) and sq_eff[i - 1] and sq_eff[i + 1]:
+            if pd.notna(bb_up_vis[i]) and pd.notna(kc_up_vis[i]) and bb_up_vis[i] <= kc_up_vis[i] * blip_hi_tol and bb_dn_vis[i] >= kc_dn_vis[i] * blip_lo_tol:
+                sq_eff[i] = True
 
-    min_sq_bars = 2 if timeframe == "month" else (3 if timeframe == "week" else 4)
+    min_sq_bars = 2 if timeframe == "month" else 3
     squeeze_spans, run_start = [], None
     for i in range(len(vis_idx)):
         if sq_eff[i]:
@@ -2919,24 +2935,24 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
 
     for st, ed in squeeze_spans:
         span_len = ed - st + 1
-        recent_st = max(st, ed - (6 if is_wm else 12))
+        recent_st = max(st, ed - (6 if is_wm else 10))
         sq_box_hi = float(np.max(h_vis[recent_st:ed + 1]))
         sq_box_lo = float(np.min(l_vis[recent_st:ed + 1]))
         sq_close_hi = float(np.max(c_vis[recent_st:ed + 1]))
 
         if ed == len(vis_idx) - 1:
-            # v16.5: Even if BB is still inside wide 20-bar KC on the latest month/week (e.g. Dec after long squeeze),
-            # if the latest candle cleanly breaks above the recent closing box & BB upper with positive/rising momentum -> fire 🚀스퀴즈돌파!
+            # v16.6: Check live upward breakout on ALL 4 timeframes (240m/day/week/month) when latest bar breaks recent close box & BB upper
             c_cur, o_cur, h_cur = c_vis[ed], o_vis[ed], h_vis[ed]
             c_prv = c_vis[ed - 1] if ed > 0 else c_cur
             chg_cur = (c_cur - c_prv) / max(c_prv, 1) * 100.0
             prev_close_hi = float(np.max(c_vis[recent_st:ed])) if ed > recent_st else sq_close_hi
             bb_u_cur, kc_u_cur = bb_up_vis[ed], kc_up_vis[ed]
             mom_ok_cur = (ed > 0) and (mom_vis[ed] > 0 or mom_vis[ed] > mom_vis[ed - 1])
-            bull_cur = (c_cur > c_prv) and (c_cur > o_cur or chg_cur >= 2.5)
-            broke_recent_cur = (c_cur >= prev_close_hi * 1.005) and (chg_cur >= (4.0 if timeframe == "month" else 2.5))
-            pierced_bb_cur = (pd.notna(bb_u_cur) and c_cur >= bb_u_cur * 0.995) or (pd.notna(kc_u_cur) and c_cur >= kc_u_cur * 0.985)
-            live_fire_up = is_wm and ed > 0 and mom_ok_cur and bull_cur and (broke_recent_cur or (c_cur >= prev_close_hi * 0.99 and pierced_bb_cur))
+            bull_cur = (c_cur > c_prv) and (c_cur >= o_cur or chg_cur >= 2.0)
+            min_chg_live = 4.0 if timeframe == "month" else (2.5 if timeframe == "week" else (1.2 if is_intraday else 1.8))
+            broke_recent_cur = (c_cur >= prev_close_hi * 1.004) and (chg_cur >= min_chg_live)
+            pierced_bb_cur = (pd.notna(bb_u_cur) and c_cur >= bb_u_cur * 0.992) or (pd.notna(kc_u_cur) and c_cur >= kc_u_cur * 0.985)
+            live_fire_up = (ed > 0) and mom_ok_cur and bull_cur and (broke_recent_cur or (c_cur >= prev_close_hi * 0.99 and pierced_bb_cur))
             t_ed = fmt_t(vis_idx[ed])
             if live_fire_up:
                 squeeze_markers.append({"time": t_ed, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
@@ -2945,7 +2961,7 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
             marked_sq_times.add(t_ed)
             continue
 
-        max_rel_win = 6 if timeframe == "month" else (5 if timeframe == "week" else 3)
+        max_rel_win = 6 if timeframe == "month" else (5 if timeframe == "week" else 4)
         for rel_idx in range(ed + 1, min(ed + max_rel_win, len(vis_idx))):
             if rel_idx <= 0:
                 continue
@@ -2957,8 +2973,7 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
             chg_r = (c_vis[rel_idx] - c_vis[rel_idx - 1]) / max(c_vis[rel_idx - 1], 1) * 100.0
             is_live_last = (rel_idx == len(vis_idx) - 1)
 
-            mom_up_rising = (mom_vis[rel_idx] > 0) and (mom_vis[rel_idx] > mom_vis[rel_idx - 1])
-            bull_candle = (c_vis[rel_idx] > c_vis[rel_idx - 1]) and (c_vis[rel_idx] >= o_vis[rel_idx] or chg_r >= 2.0)
+            bull_candle = (c_vis[rel_idx] > c_vis[rel_idx - 1]) and (c_vis[rel_idx] >= o_vis[rel_idx] or chg_r >= (1.5 if is_intraday else 2.0))
 
             if is_wm:
                 mom_rising_wm = (
@@ -2986,11 +3001,25 @@ def build_chart_payload(df, timeframe="day", df_240m=None, df_month=None):
                     marked_sq_times.add(t_rel)
                     break
             else:
-                pierced_upper = (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.985) or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.992)
-                broke_box_hi = c_vis[rel_idx] >= sq_close_hi * 0.995 or c_vis[rel_idx] >= sq_box_hi * 0.99
-                vol_or_obv_ok = (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 1.05) or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
-                dmi_d_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.90) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.5)
-                if mom_up_rising and bull_candle and (broke_box_hi or pierced_upper) and vol_or_obv_ok and dmi_d_ok:
+                # Daily & 240m: avoid false negatives from 1-bar momentum lag or slight dip in partial bar volume
+                mom_ok_d = (
+                    (mom_vis[rel_idx] > 0)
+                    or (mom_vis[rel_idx] > mom_vis[rel_idx - 1] and pd.notna(m20_r) and c_vis[rel_idx] >= m20_r * 0.995)
+                )
+                pierced_upper = (
+                    (pd.notna(bb_u) and h_vis[rel_idx] >= bb_u * 0.98)
+                    or (pd.notna(kc_u) and c_vis[rel_idx] >= kc_u * 0.988)
+                    or (pd.notna(bb_u) and pd.notna(kc_u) and bb_u >= kc_u and c_vis[rel_idx] >= sq_close_hi)
+                )
+                broke_box_hi = (c_vis[rel_idx] >= sq_close_hi * 0.995) or (h_vis[rel_idx] >= sq_box_hi * 0.99)
+                vol_or_obv_ok = (
+                    is_live_last
+                    or (pd.notna(v20) and v20 > 0 and v_vis[rel_idx] >= v20 * 0.95)
+                    or (obv_vis[rel_idx] > obv_vis[rel_idx - 1])
+                    or chg_r >= (1.5 if is_intraday else 2.5)
+                )
+                dmi_d_ok = (pdi_vis[rel_idx] >= mdi_vis[rel_idx] * 0.85) or (pdi_vis[rel_idx] > pdi_vis[rel_idx - 1] + 0.4)
+                if mom_ok_d and bull_candle and (broke_box_hi or pierced_upper) and vol_or_obv_ok and dmi_d_ok:
                     squeeze_markers.append({"time": t_rel, "position": "belowBar", "color": "#dc2626", "shape": "arrowUp", "text": f"🚀스퀴즈돌파({span_len}{unit_lbl})"})
                     marked_sq_times.add(t_rel)
                     break

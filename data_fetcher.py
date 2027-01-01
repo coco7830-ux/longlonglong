@@ -1123,7 +1123,7 @@ def fetch_kr_240m_ohlcv(code, market="KOSPI", use_cache=True):
     for suf in suffixes:
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{code}{suf}?range=1y&interval=60m"
         try:
-            resp = HTTP_SESSION.get(url, timeout=3.5)
+            resp = HTTP_SESSION.get(url, timeout=5.0)
             if resp.status_code != 200:
                 continue
             data = resp.json()
@@ -1175,7 +1175,7 @@ def fetch_kr_240m_ohlcv(code, market="KOSPI", use_cache=True):
             f"?startDateTime={start_dt.strftime('%Y%m%d')}0900"
             f"&endDateTime={end_dt.strftime('%Y%m%d')}1600"
         )
-        resp = HTTP_SESSION.get(n_url, timeout=3.0)
+        resp = HTTP_SESSION.get(n_url, timeout=4.5)
         if resp.status_code == 200:
             arr = resp.json()
             if isinstance(arr, list) and len(arr) >= 60:

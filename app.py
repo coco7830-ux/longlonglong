@@ -11,7 +11,7 @@ import indicators as ind
 import longlong
 import cloud_sync
 
-APP_VERSION = "16.5"
+APP_VERSION = "16.6"
 
 
 def _get_resource_dir():
@@ -225,7 +225,7 @@ def _perform_full_scan_impl():
     t_cpu_done = time.time()
 
     ranked_for_240 = sorted(
-        [an for code, an in pre_results.items() if (not an["is_blocked"]) and an["score"] >= 58 and code not in held_or_pend],
+        [an for code, an in pre_results.items() if an["score"] >= 58 and code not in held_or_pend],
         key=lambda x: (x["score"], x.get("max_rarity_rank", 0)),
         reverse=True,
     )[:24]
@@ -529,12 +529,48 @@ def api_scan_chunk():
         val_map.update(fetched_vals)
         db.update_universe_valuations(fetched_vals)
 
+    pend_codes = {po["code"] for po in (db.get_pending_orders(status="PENDING") or [])}
     part_results, price_map = [], {}
+    breadth_agg = {}
+    pending_ohlcv = {}
+
     for c, df_c in ohlcv_map.items():
         u = u_map.get(c)
         if not u:
             continue
         price_map[c] = float(df_c["close"].iloc[-1])
+
+        # v16.6: Compact daily breadth aggregation (last 35 days) for full ZBT/Whaley on mobile Vercel scans!
+        if len(df_c) >= 30:
+            sub = df_c.iloc[-35:]
+            chg = sub["close"].diff()
+            for dt, c_val in chg.items():
+                if c_val != c_val:  # NaN check
+                    continue
+                d_str = dt.strftime("%Y-%m-%d")
+                b = breadth_agg.get(d_str)
+                if b is None:
+                    b = [0, 0, 0.0, 0.0]
+                    breadth_agg[d_str] = b
+                tv_v = float(sub.loc[dt, "volume"]) * float(sub.loc[dt, "close"])
+                b[1] += 1
+                b[3] += tv_v
+                if c_val > 0:
+                    b[0] += 1
+                    b[2] += tv_v
+
+        # Compact OHLC rows for stocks with active PENDING limit orders (accurate intraday-low fills on mobile!)
+        if c in pend_codes:
+            p_rows = []
+            for dt, row in df_c.iloc[-12:].iterrows():
+                p_rows.append({
+                    "d": dt.strftime("%Y-%m-%d"),
+                    "o": float(row["open"]),
+                    "l": float(row["low"]),
+                    "c": float(row["close"]),
+                })
+            pending_ohlcv[c] = p_rows
+
         an = ind.analyze_stock(
             code=c, name=u["name"], sector=u["sector"], revenue_eok=u["revenue_eok"],
             df=df_c, investor_flow=flow_map.get(c), kospi_df=kospi_df, df_240m=None, valuation=val_map.get(c),
@@ -544,7 +580,13 @@ def api_scan_chunk():
             an.pop("recent_5d", None)
             part_results.append(an)
 
-    return jsonify({"ok": True, "results": part_results, "price_map": price_map})
+    return jsonify({
+        "ok": True,
+        "results": part_results,
+        "price_map": price_map,
+        "breadth_agg": breadth_agg,
+        "pending_ohlcv": pending_ohlcv,
+    })
 
 
 @app.route("/api/scan_finalize", methods=["POST"])
@@ -571,8 +613,26 @@ def api_scan_finalize():
         vix_df = f_vx.result() if not f_vx.exception() else None
         market_investor = (f_mi.result() or {}) if not f_mi.exception() else {}
 
-    market_breadth = ind.analyze_market_breadth({}, kospi_df=kospi_df, kosdaq_df=kosdaq_df, vix_df=vix_df, market_investor=market_investor)
-    fill_events = db.check_and_fill_pending_orders({}, price_map=price_map)
+    breadth_agg = data.get("breadth_agg") or None
+    pend_ohlcv_raw = data.get("pending_ohlcv") or {}
+    pend_ohlcv_map = {}
+    if pend_ohlcv_raw:
+        import pandas as _pd
+        for pcode, prows in pend_ohlcv_raw.items():
+            if prows:
+                try:
+                    pdf = _pd.DataFrame(prows)
+                    pdf["date"] = _pd.to_datetime(pdf["d"])
+                    pdf = pdf.rename(columns={"o": "open", "l": "low", "c": "close"}).set_index("date")[["open", "low", "close"]]
+                    pend_ohlcv_map[str(pcode)] = pdf
+                except Exception:
+                    pass
+
+    market_breadth = ind.analyze_market_breadth(
+        {}, kospi_df=kospi_df, kosdaq_df=kosdaq_df, vix_df=vix_df,
+        market_investor=market_investor, breadth_agg=breadth_agg,
+    )
+    fill_events = db.check_and_fill_pending_orders(pend_ohlcv_map, price_map=price_map)
     if any(e.get("status") in ("FILLED", "EXPIRED") for e in fill_events):
         db.touch_mutation_timestamp()
 
@@ -685,7 +745,7 @@ def api_chart(code):
         analysis["rs_info"]["rs_rank"] = scanned_hit["rs_info"].get("rs_rank", 50)
         analysis["sector_info"] = scanned_hit.get("sector_info", analysis["sector_info"])
         sec_bonus = scanned_hit.get("score_breakdown", {}).get("sector_bonus", 0)
-        if sec_bonus != 0 and not analysis["is_blocked"]:
+        if sec_bonus != 0:
             if not (sec_bonus > 0 and ((not analysis["mtf_gate"]["allow_buy"] and analysis["mtf_gate"].get("mode") != "longlong_skip") or analysis["score_breakdown"].get("cap_applied") is not None)):
                 analysis["score"] = max(10, min(100, analysis["score"] + sec_bonus))
                 g_c = "S" if analysis["score"] >= 80 else ("A" if analysis["score"] >= 70 else ("B" if analysis["score"] >= 55 else ("C" if analysis["score"] >= 40 else "D")))
